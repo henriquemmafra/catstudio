@@ -10,6 +10,7 @@ import { useEventListener } from '@vueuse/core';
 import type { Maybe } from '@/src/types';
 import type { VtkViewApi } from '@/src/types/vtk-types';
 import { useToolStore } from '@/src/store/tools';
+import { useCropStore } from '@/src/store/tools/crop';
 import { Tools } from '@/src/store/tools/types';
 import { useImage } from '@/src/composables/useCurrentImage';
 import vtkBoundingBox from '@kitware/vtk.js/Common/DataModel/BoundingBox';
@@ -22,6 +23,9 @@ import {
   screenRotation,
   setBoxRotation,
 } from '@/src/catstudio/cropRotation';
+import { screenTurn } from '@/src/catstudio/cropFit';
+import { fitCropToBody } from '@/src/catstudio/useCropFit';
+import { examModes } from '@/src/catstudio/examMode';
 
 interface Props {
   view: Maybe<VtkViewApi>;
@@ -42,8 +46,52 @@ const rotated = computed(() => isRotated(imageId.value));
 const { metadata } = useImage(imageId);
 const container = computed(() => root.value?.parentElement ?? null);
 
+/** girar só no plano da tela (horário / anti-horário), como uma foto na mesa */
+const flat = ref(false);
+const message = ref('');
+
+function fitBody() {
+  const id = imageId.value;
+  if (!id) return;
+  message.value = fitCropToBody(id);
+  view.value?.requestRender();
+}
+
+/** Ninguém mexeu na caixa ainda: sem giro, sem recorte de região, inteira. */
+function untouched(id: string): boolean {
+  if (isRotated(id) || examModes[id]?.sliceRange) return false;
+  const planes = useCropStore().croppingByImageID[id];
+  const { dimensions, lpsOrientation } = metadata.value;
+  return (['Sagittal', 'Coronal', 'Axial'] as const).every((axis) => {
+    const range = planes?.[axis];
+    return (
+      !range ||
+      (range[0] <= 0 && range[1] >= dimensions[lpsOrientation[axis]] - 1)
+    );
+  });
+}
+
+/** Dá para desligar o ajuste sozinho (guardado no navegador). */
+function autoFit(): boolean {
+  try {
+    return localStorage.getItem('catstudio.3d.caixaNoCorpo') !== '0';
+  } catch {
+    return true;
+  }
+}
+
+// a caixa já abre em volta do corpo, uma vez por exame (a não ser que alguém
+// já tenha mexido nela: giro à mão ou recorte de região)
+const fitted = new Set<string>();
 watch(cropping, (on) => {
-  if (!on) turning.value = false;
+  if (!on) {
+    turning.value = false;
+    return;
+  }
+  const id = imageId.value;
+  if (!id || fitted.has(id)) return;
+  fitted.add(id);
+  if (autoFit() && untouched(id)) fitBody();
 });
 
 let last: { x: number; y: number } | null = null;
@@ -61,9 +109,27 @@ useEventListener(
     event.stopPropagation();
     event.preventDefault();
     last = { x: event.clientX, y: event.clientY };
+    // Shift junto: só no plano da tela
+    flatNow = flat.value || event.shiftKey;
   },
   { capture: true }
 );
+
+let flatNow = false;
+
+/** Gira no plano da tela, acompanhando o cursor em volta do centro da vista. */
+function turnFlat(to: { x: number; y: number }) {
+  const box = container.value?.getBoundingClientRect();
+  const now = cameraNow();
+  const id = imageId.value;
+  if (!box || !now || !id || !last) return;
+  const center = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  rotateBox(
+    id,
+    rotationAbout(now.pivot, now.direction, screenTurn(center, last, to))
+  );
+  view.value?.requestRender();
+}
 
 function turnBy(dx: number, dy: number) {
   const camera = view.value?.renderer.getActiveCamera();
@@ -94,7 +160,8 @@ useEventListener(
   (event: PointerEvent) => {
     if (!last) return;
     event.stopPropagation();
-    turnBy(event.clientX - last.x, event.clientY - last.y);
+    if (flatNow) turnFlat({ x: event.clientX, y: event.clientY });
+    else turnBy(event.clientX - last.x, event.clientY - last.y);
     last = { x: event.clientX, y: event.clientY };
   },
   { capture: true }
@@ -175,6 +242,27 @@ function align() {
       </v-btn>
       <v-btn
         size="small"
+        :variant="flat ? 'flat' : 'tonal'"
+        :color="flat ? 'primary' : undefined"
+        prepend-icon="mdi-rotate-right"
+        title="Ligado, o arrasto gira a caixa só no sentido horário ou anti-horário (no plano da tela). Shift + arrastar faz o mesmo sem ligar."
+        data-testid="crop-rotate-flat"
+        @click="flat = !flat"
+      >
+        Só horário/anti-horário
+      </v-btn>
+      <v-btn
+        size="small"
+        variant="tonal"
+        prepend-icon="mdi-human"
+        title="Põe a caixa em volta do corpo (sem a mesa), girada junto com o paciente se ele estiver torto no aparelho"
+        data-testid="crop-fit-body"
+        @click="fitBody"
+      >
+        Ajustar ao corpo
+      </v-btn>
+      <v-btn
+        size="small"
         variant="tonal"
         prepend-icon="mdi-monitor-screenshot"
         data-testid="crop-rotate-screen"
@@ -209,11 +297,12 @@ function align() {
       >
         Alinhar ao exame
       </v-btn>
-      <span class="crop-rotate-hint">
+      <span class="crop-rotate-hint" data-testid="crop-rotate-hint">
         {{
-          turning
+          message ||
+          (turning
             ? 'Arraste com o botão esquerdo para girar a caixa.'
-            : 'Ctrl + arrastar gira a caixa.'
+            : 'Ctrl + arrastar gira a caixa; com Shift, só no plano da tela.')
         }}
       </span>
     </div>

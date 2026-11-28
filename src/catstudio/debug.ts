@@ -11,6 +11,7 @@ import {
 import { useCrosshairsToolStore } from '@/src/store/tools/crosshairs';
 import { useViewStore } from '@/src/store/views';
 import { examModes } from '@/src/catstudio/examMode';
+import { rotationOf } from '@/src/catstudio/cropRotation';
 import { slabFor } from '@/src/catstudio/slab';
 import { performanceSettings } from '@/src/catstudio/performance';
 import { layerViews, sculptSummary } from '@/src/catstudio/sculpt/state';
@@ -44,6 +45,7 @@ export function installDebugHook() {
     loseGlContext,
     crossAt,
     examModes,
+    cropRotation: (imageID: string) => [...rotationOf(imageID)],
     LADDER,
     FRAME_BUDGET_MS,
   };

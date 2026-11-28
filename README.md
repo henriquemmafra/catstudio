@@ -117,6 +117,12 @@ para conferir e o limiar tem um controle. Conta só o sangue acima do limiar
 (papilares e trabéculas ficam de fora), na resolução cheia do exame, e é o
 volume da fase aberta. Passou de 700 mL, avisa que vazou.
 
+**Caixa de corte no corpo**: ao ligar o recorte, a caixa já abre em volta do
+corpo (sem a mesa) e, se o paciente está torto no aparelho, girada junto com
+ele; "Ajustar ao corpo" refaz isso a qualquer hora. "Só horário/anti-horário"
+(ou Shift + Ctrl + arrastar) gira a caixa só no plano da tela, acompanhando o
+cursor em volta do centro da vista.
+
 **Mesa**: no 3D a mesa sai sozinha ao abrir o exame (dá para desligar em
 Ferramentas 3D). Quando o paciente está apoiado nela por uma faixa larga, a
 mesa é reconhecida por ser igual em todos os cortes. **Ctrl+Z** desfaz o

@@ -124,6 +124,9 @@ class Session:
             " localStorage.setItem('catstudio.3d.ferramentasAbertas', 'false');"
             " if (!localStorage.getItem('catstudio.3d.suavizar'))"
             " localStorage.setItem('catstudio.3d.suavizar', '0');"
+            # a caixa de corte não se ajusta sozinha ao corpo (os testes medem a caixa)
+            " if (!localStorage.getItem('catstudio.3d.caixaNoCorpo'))"
+            " localStorage.setItem('catstudio.3d.caixaNoCorpo', '0');"
             # a mesa não é tirada sozinha (os testes contam o que aparece no 3D)
             " if (!localStorage.getItem('catstudio.3d.tirarMesa'))"
             " localStorage.setItem('catstudio.3d.tirarMesa', '0');"
@@ -1836,4 +1839,44 @@ def test_ctrl_z_desfaz_e_a_mesa_sai_sozinha_por_padrao(session):
     page.evaluate("() => localStorage.removeItem('catstudio.3d.tirarMesa')")
     padrao = page.evaluate("() => localStorage.getItem('catstudio.3d.tirarMesa') !== '0'")
     assert padrao is True
+    assert not session.errors, session.errors
+
+
+def test_caixa_ajustada_ao_corpo_e_giro_so_no_plano(session):
+    """"Ajustar ao corpo" encolhe a caixa de corte até o corpo; com "Só
+    horário/anti-horário" ligado, arrastar gira a caixa no plano da tela,
+    acompanhando o cursor em volta do centro da vista."""
+    page = session.page
+    session.open_files(files_of("ax_main"))
+    page.wait_for_timeout(5000)
+    img = f"[...{PINIA}._s.get('image-cache').imageIds][0]"
+    caixa = f"""() => {{ const c = {PINIA}._s.get('crop').croppingByImageID[{img}];
+        return c ? [c.Sagittal, c.Coronal, c.Axial].map(r => r[1] - r[0]) : null; }}"""
+    page.evaluate(f"() => {PINIA}._s.get('tool').setCurrentTool('Crop')")
+    page.wait_for_timeout(800)
+    inteira = page.evaluate(caixa)
+    page.get_by_test_id("crop-fit-body").click()
+    page.wait_for_timeout(1500)
+    assert "ajustada ao corpo" in page.get_by_test_id("crop-rotate-hint").inner_text()
+    justa = page.evaluate(caixa)
+    # (o corpo do fantoma quase enche o campo: a caixa encolhe pouco)
+    assert justa[0] < inteira[0] and justa[1] < inteira[1], (inteira, justa)
+    assert all(lado > 0 for lado in justa)
+    # giro só no plano da tela
+    view = page.get_by_test_id("vtk-view vtk-volume-view").first
+    b = view.bounding_box()
+    cx, cy = b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
+    page.get_by_test_id("crop-rotate-flat").click()
+    page.get_by_test_id("crop-rotate-toggle").click()
+    # um quarto de volta com o cursor em torno do centro = 90° de giro
+    # (o giro livre, com o mesmo arrasto, daria uns 83°)
+    page.mouse.move(cx + 120, cy)
+    page.mouse.down()
+    page.mouse.move(cx, cy + 120, steps=12)
+    page.mouse.up()
+    page.wait_for_timeout(500)
+    assert page.get_by_test_id("crop-rotate-align").count() == 1
+    m = page.evaluate(f"() => window.__catstudio.cropRotation({img})")
+    graus = float(np.degrees(np.arccos((m[0] + m[5] + m[10] - 1) / 2)))
+    assert 87 < graus < 93, graus
     assert not session.errors, session.errors
