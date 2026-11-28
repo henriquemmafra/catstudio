@@ -4,7 +4,10 @@
  * O corpo é a maior estrutura de tecido do exame. A mesa, o colchão, o
  * travesseiro e os cabos encostam nele por contatos finos, então antes de
  * procurar a maior estrutura o tecido é "descascado" (erosão), o que solta
- * esses contatos; depois o corpo é engordado de volta até a pele. Tudo o que
+ * esses contatos; depois o corpo é engordado de volta até a pele. Quando o
+ * paciente está apoiado na mesa por uma faixa larga, descascar não basta: a
+ * mesa é reconhecida por ser igual em todos os cortes (ver tableColumns) e
+ * sai da conta antes. Tudo o que
  * sobra fora do contorno do corpo é escondido. O ar de dentro (pulmões,
  * traqueia, alças) fica: o "fora" é procurado corte a corte a partir da borda
  * da imagem, e em cada corte a traqueia está cercada de pescoço.
@@ -198,11 +201,88 @@ export function outsideOf(body: Uint8Array, dims: Dims): Uint8Array {
   return outside;
 }
 
+// ---------- a mesa, quando o paciente está apoiado nela ----------
+
+/**
+ * A mesa é igual em todos os cortes (é um objeto rígido ao longo do
+ * aparelho); o corpo não. Uma coluna de voxels ao longo dos cortes é "de
+ * mesa" quando é tecido em quase todos eles e quase não muda de densidade.
+ */
+const TABLE_PRESENT = 0.9;
+const TABLE_SPREAD_HU = 50;
+/**
+ * Se a maior parte do exame é assim, não é paciente (é um fantoma uniforme):
+ * a regra não se aplica.
+ */
+const TABLE_MAX_SHARE = 0.5;
+/** Largura (voxels, no corte) até a qual uma faixa conta como "fina". */
+export const TABLE_THIN = 4;
+
+/** 1 nas colunas que não mudam ao longo dos cortes; e quantas têm tecido. */
+function steadyColumns(grid: Grid, tissue: number) {
+  const [nx, ny, nz] = grid.dims;
+  const size = nx * ny;
+  const steady = new Uint8Array(size);
+  let withTissue = 0;
+  let count = 0;
+  for (let column = 0; column < size; column++) {
+    let n = 0;
+    let sum = 0;
+    let squares = 0;
+    for (let index = column; index < size * nz; index += size) {
+      const value = grid.scalars[index];
+      if (grid.hidden[index] || value < tissue) continue;
+      n += 1;
+      sum += value;
+      squares += value * value;
+    }
+    if (n) withTissue += 1;
+    if (n < TABLE_PRESENT * nz) continue;
+    const spread = Math.sqrt(Math.max(0, squares / n - (sum / n) ** 2));
+    if (spread > TABLE_SPREAD_HU) continue;
+    steady[column] = 1;
+    count += 1;
+  }
+  return { steady, share: count / Math.max(1, withTissue) };
+}
+
+/**
+ * As colunas da mesa (1 por coluna do corte): as que não mudam ao longo dos
+ * cortes e formam uma faixa fina. Vazio se o exame não tem nada assim.
+ */
+export function tableColumns(
+  grid: Grid,
+  tissue = TISSUE_HU,
+  thin = TABLE_THIN
+): Uint8Array {
+  const [nx, ny] = grid.dims;
+  const flat: Dims = [nx, ny, 1];
+  const { steady, share } = steadyColumns(grid, tissue);
+  if (share > TABLE_MAX_SHARE) return new Uint8Array(nx * ny);
+  // o que sobrevive a "afinar e engordar" é grosso: não é mesa
+  const layers = Math.ceil(thin / 2);
+  let thick: Uint8Array = steady;
+  for (let n = 0; n < layers; n++) thick = erode(thick, flat);
+  for (let n = 0; n < layers; n++) thick = dilateWithin(thick, steady, flat);
+  for (let column = 0; column < steady.length; column++)
+    steady[column] &= thick[column] ^ 1;
+  return steady;
+}
+
 /** A máscara do corpo (1 = corpo, com a pele). */
 export function bodyMask(grid: Grid, tissue = TISSUE_HU): Uint8Array {
   const all = new Uint8Array(grid.hidden.length);
+  // a mesa não conta como tecido: senão, com o paciente apoiado nela, os
+  // dois viram uma estrutura só
+  const table = tableColumns(grid, tissue);
+  const perSlice = table.length;
   for (let index = 0; index < all.length; index++)
-    if (!grid.hidden[index] && grid.scalars[index] >= tissue) all[index] = 1;
+    if (
+      !grid.hidden[index] &&
+      grid.scalars[index] >= tissue &&
+      !table[index % perSlice]
+    )
+      all[index] = 1;
   let core: Uint8Array = all;
   for (let n = 0; n < PEEL_LAYERS; n++) core = erode(core, grid.dims);
   let body: Uint8Array = largestComponent(core, grid.dims);

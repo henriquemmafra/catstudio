@@ -7,6 +7,7 @@ import {
   largestComponent,
   outsideOf,
   removeOutsideBody,
+  tableColumns,
 } from '../body';
 import {
   autoTable,
@@ -287,5 +288,58 @@ describe('caixa de corte girada', () => {
         rotatePlane({ origin: [0, 0, 1], normal: [0, 0, 1] }, tilt).normal[1]
       )
     ).toBeCloseTo(1);
+  });
+});
+
+/**
+ * Paciente apoiado na mesa: o corpo muda de tamanho e de densidade de corte
+ * para corte, e está deitado numa mesa de 3 voxels de espessura, encostado
+ * nela por uma faixa larga (não dá para soltar descascando uma camada).
+ */
+function lyingOnTable(): Grid {
+  const scalars = new Int16Array(N * N * N).fill(-1000);
+  for (let k = 0; k < N; k++) {
+    const radius = 11 + 3 * Math.sin(k / 5);
+    // gordura, músculo, órgão contrastado: a coluna muda ao longo dos cortes
+    const density = [-90, 50, 160, 30][Math.floor(k / 3) % 4];
+    for (let j = 0; j < N; j++)
+      for (let i = 0; i < N; i++) {
+        const index = at(i, j, k);
+        const inBody =
+          ((i - 20) / (radius + 3)) ** 2 + ((j - 18) / 11) ** 2 < 1;
+        if (inBody) scalars[index] = density + ((i * 7 + j * 3) % 40);
+        if (j >= 28 && j < 31 && i >= 2 && i < 38) scalars[index] = 110;
+      }
+  }
+  return { dims: DIMS, scalars, hidden: new Uint8Array(N * N * N) };
+}
+
+describe('paciente apoiado na mesa', () => {
+  it('a mesa é reconhecida por ser igual em todos os cortes', () => {
+    const table = tableColumns(lyingOnTable());
+    // longe do corpo e debaixo dele: é mesa
+    expect(table[3 + N * 29]).toBe(1);
+    expect(table[20 + N * 29]).toBe(1);
+    // o meio do corpo não é
+    expect(table[20 + N * 18]).toBe(0);
+  });
+
+  it('tirar a mesa esconde a mesa inteira e deixa o corpo', () => {
+    const grid = lyingOnTable();
+    // o corpo encosta mesmo na mesa (senão o teste não vale)
+    expect(grid.scalars[at(20, 27, 20)]).toBeGreaterThan(-300);
+    const result = removeOutsideBody(grid);
+    expect(result.body).toBeGreaterThan(0);
+    for (let k = 0; k < N; k += 7) {
+      expect(grid.hidden[at(4, 29, k)]).toBe(1);
+      expect(grid.hidden[at(20, 29, k)]).toBe(1);
+      expect(grid.hidden[at(36, 28, k)]).toBe(1);
+      expect(grid.hidden[at(20, 18, k)]).toBe(0);
+      expect(grid.hidden[at(20, 10, k)]).toBe(0);
+    }
+  });
+
+  it('num fantoma uniforme (tudo igual em todos os cortes) a regra não entra', () => {
+    expect(tableColumns(torso()).some((v) => v === 1)).toBe(false);
   });
 });

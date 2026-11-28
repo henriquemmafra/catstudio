@@ -124,6 +124,9 @@ class Session:
             " localStorage.setItem('catstudio.3d.ferramentasAbertas', 'false');"
             " if (!localStorage.getItem('catstudio.3d.suavizar'))"
             " localStorage.setItem('catstudio.3d.suavizar', '0');"
+            # a mesa não é tirada sozinha (os testes contam o que aparece no 3D)
+            " if (!localStorage.getItem('catstudio.3d.tirarMesa'))"
+            " localStorage.setItem('catstudio.3d.tirarMesa', '0');"
             # e o modo do exame não é detectado sozinho (ele troca janela e cores)
             " if (!localStorage.getItem('catstudio.modo.detectar'))"
             " localStorage.setItem('catstudio.modo.detectar', '0'); } catch (e) {}")
@@ -1800,4 +1803,37 @@ def test_torax_e_abdome_juntos_oferece_o_recorte(session):
     page.get_by_test_id("exam-mode-torax").click()
     page.keyboard.press("Escape")
     assert _aceso_coronal(page) > 0.9 * coronal_inteiro
+    assert not session.errors, session.errors
+
+
+def test_ctrl_z_desfaz_e_a_mesa_sai_sozinha_por_padrao(session):
+    """Ctrl+Z desfaz o último corte do 3D. E, sem nada guardado no navegador,
+    "tirar a mesa sempre, ao abrir" vem ligado."""
+    page = session.page
+    session.open_files(files_of("ax_main"))
+    page.wait_for_timeout(5000)
+    view = page.get_by_test_id("vtk-view vtk-volume-view").first
+    _open_sculpt(page)
+    inteiro = _sculpt_shot(page, view)
+    caixa = view.bounding_box()
+    x0, y0, w, h = caixa["x"], caixa["y"], caixa["width"], caixa["height"]
+    page.get_by_test_id("sculpt-lasso-remove").click()
+    page.mouse.move(x0 + w / 2, y0 + 5)
+    page.mouse.down()
+    for x, y in [(x0 + w - 5, y0 + 5), (x0 + w - 5, y0 + h - 5),
+                 (x0 + w / 2, y0 + h - 5), (x0 + w / 2, y0 + 5)]:
+        page.mouse.move(x, y, steps=4)
+    page.mouse.up()
+    page.wait_for_timeout(1500)
+    assert "apagada" in _sculpt_status(page)
+    page.keyboard.press("Escape")
+    assert np.abs(inteiro - _sculpt_shot(page, view)).mean() > 1
+    page.keyboard.press("Control+z")
+    page.wait_for_timeout(800)
+    assert "Desfeito" in _sculpt_status(page)
+    assert np.abs(inteiro - _sculpt_shot(page, view)).mean() < 1
+    # o padrão do site (os testes desligam): tirar a mesa ao abrir
+    page.evaluate("() => localStorage.removeItem('catstudio.3d.tirarMesa')")
+    padrao = page.evaluate("() => localStorage.getItem('catstudio.3d.tirarMesa') !== '0'")
+    assert padrao is True
     assert not session.errors, session.errors

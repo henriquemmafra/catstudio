@@ -41,6 +41,7 @@ import SculptBone from '@/src/catstudio/components/SculptBone.vue';
 import SculptOptions from '@/src/catstudio/components/SculptOptions.vue';
 import SculptOrgans from '@/src/catstudio/components/SculptOrgans.vue';
 import { showsTool } from '@/src/catstudio/examMode';
+import { isUndoKey } from '@/src/catstudio/sculpt/keys';
 import {
   keepHeart,
   keepLungs,
@@ -293,6 +294,10 @@ useEventListener(window, 'pointermove', onPointerMove, { capture: true });
 useEventListener(window, 'pointerup', onPointerUp, { capture: true });
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   if (event.key === 'Escape' && mode.value) mode.value = null;
+  if (isUndoKey(event) && !busy.value) {
+    event.preventDefault();
+    undo();
+  }
 });
 
 const pathPoints = computed(() =>
@@ -373,7 +378,7 @@ function restore() {
             icon="mdi-undo"
             size="x-small"
             variant="text"
-            title="Desfazer"
+            title="Desfazer (Ctrl+Z)"
             aria-label="Desfazer"
             :disabled="busy || !summary.undoLevels"
             data-testid="sculpt-undo"

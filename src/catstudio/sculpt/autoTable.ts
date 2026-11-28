@@ -1,6 +1,7 @@
 /**
  * CatStudio — escultura do 3D: tirar a mesa sozinho ao abrir o exame
- * (opcional; a escolha fica guardada no navegador).
+ * (ligado por padrão; dá para desligar, e a escolha fica guardada no
+ * navegador).
  */
 import { reactive } from 'vue';
 
@@ -8,9 +9,10 @@ const STORAGE_KEY = 'catstudio.3d.tirarMesa';
 
 function stored(): boolean {
   try {
-    return localStorage.getItem(STORAGE_KEY) === '1';
+    // ligado por padrão; só fica desligado para quem desligou
+    return localStorage.getItem(STORAGE_KEY) !== '0';
   } catch {
-    return false;
+    return true;
   }
 }
 

@@ -117,6 +117,11 @@ para conferir e o limiar tem um controle. Conta só o sangue acima do limiar
 (papilares e trabéculas ficam de fora), na resolução cheia do exame, e é o
 volume da fase aberta. Passou de 700 mL, avisa que vazou.
 
+**Mesa**: no 3D a mesa sai sozinha ao abrir o exame (dá para desligar em
+Ferramentas 3D). Quando o paciente está apoiado nela por uma faixa larga, a
+mesa é reconhecida por ser igual em todos os cortes. **Ctrl+Z** desfaz o
+último corte do 3D.
+
 **Só coração**: ao lado de "Só pulmões". Procura o maior bloco de partes
 moles entre os dois pulmões; vem junto a raiz dos grandes vasos e, embaixo,
 pode vir uma fatia do fígado. É ponto de partida para acertar com a borracha.
