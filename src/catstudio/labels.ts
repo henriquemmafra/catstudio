@@ -24,6 +24,7 @@ const LABELS: Record<string, string> = {
   Ruler: 'Régua',
   Crop: 'Recortar',
   // layouts
+  '3D Top': '3D em cima, cortes embaixo',
   'Four Up': 'Quatro quadrantes',
   'Axial Coronal Sagittal': 'Axial + coronal + sagital',
   'Axial Only': 'Somente axial',

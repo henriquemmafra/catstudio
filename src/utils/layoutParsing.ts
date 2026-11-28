@@ -45,6 +45,7 @@ type LayoutConfigItemType =
   | {
       direction: 'row' | 'column';
       items: LayoutConfigItemType[];
+      sizes?: number[];
     };
 
 const layoutConfigItem: z.ZodType<LayoutConfigItemType> = z.lazy(() =>
@@ -53,6 +54,7 @@ const layoutConfigItem: z.ZodType<LayoutConfigItemType> = z.lazy(() =>
     z.object({
       direction: z.enum(['row', 'column']),
       items: z.array(layoutConfigItem),
+      sizes: z.array(z.number().positive()).optional(),
     }),
   ])
 );
@@ -62,6 +64,7 @@ export const layoutConfig = z.union([
   z.object({
     direction: z.enum(['row', 'column']),
     items: z.array(layoutConfigItem),
+    sizes: z.array(z.number().positive()).optional(),
   }),
   z.object({
     gridSize: z.tuple([z.number(), z.number()]),
@@ -215,6 +218,7 @@ const parseNestedLayout = (layoutItem: LayoutConfigItem) => {
       type: 'layout' as const,
       direction: item.direction,
       items: item.items.map(processItem),
+      ...(item.sizes ? { sizes: item.sizes } : {}),
     };
   };
 
@@ -226,6 +230,9 @@ const parseNestedLayout = (layoutItem: LayoutConfigItem) => {
     layout: {
       direction: rootLayout.direction,
       items: rootLayout.items.map(processItem),
+      ...('sizes' in rootLayout && rootLayout.sizes
+        ? { sizes: rootLayout.sizes }
+        : {}),
     },
     views,
   };

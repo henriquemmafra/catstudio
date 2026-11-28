@@ -1,6 +1,11 @@
 <template>
   <div class="layout-container flex-equal" :class="flexFlow">
-    <div v-for="(item, i) in items" :key="i" class="d-flex flex-equal">
+    <div
+      v-for="(item, i) in items"
+      :key="i"
+      class="d-flex flex-equal"
+      :style="{ flexGrow: layout.sizes?.[i] ?? 1 }"
+    >
       <layout-grid v-if="item.type === 'layout'" :layout="item as Layout" />
       <LayoutGridItem
         v-else

@@ -124,6 +124,9 @@ class Session:
             " localStorage.setItem('catstudio.3d.ferramentasAbertas', 'false');"
             " if (!localStorage.getItem('catstudio.3d.suavizar'))"
             " localStorage.setItem('catstudio.3d.suavizar', '0');"
+            # layout dos testes: os quatro quadrantes (o titular do site é o 3D em cima)
+            " if (!localStorage.getItem('catstudio.layout'))"
+            " localStorage.setItem('catstudio.layout', 'Four Up');"
             # a caixa de corte não se ajusta sozinha ao corpo (os testes medem a caixa)
             " if (!localStorage.getItem('catstudio.3d.caixaNoCorpo'))"
             " localStorage.setItem('catstudio.3d.caixaNoCorpo', '0');"
@@ -1879,4 +1882,30 @@ def test_caixa_ajustada_ao_corpo_e_giro_so_no_plano(session):
     m = page.evaluate(f"() => window.__catstudio.cropRotation({img})")
     graus = float(np.degrees(np.arccos((m[0] + m[5] + m[10] - 1) / 2)))
     assert 87 < graus < 93, graus
+    assert not session.errors, session.errors
+
+
+def test_layout_titular_3d_em_cima_e_cortes_embaixo(session):
+    """Sem escolha guardada, o exame abre com o 3D em cima (maior) e os três
+    cortes alinhados embaixo; o layout escolhido depois fica guardado."""
+    page = session.page
+    page.evaluate("() => localStorage.removeItem('catstudio.layout')")
+    page.add_init_script("try { localStorage.setItem('catstudio.layout', '3D Top'); } catch (e) {}")
+    page.reload()
+    session.open_files(files_of("ax_main"))
+    page.wait_for_timeout(4000)
+    tres_d = page.get_by_test_id("vtk-view vtk-volume-view").first.bounding_box()
+    cortes = [page.get_by_test_id("vtk-view vtk-two-view").nth(i).bounding_box() for i in range(3)]
+    # os três cortes na mesma linha, lado a lado, abaixo do 3D
+    assert max(c["y"] for c in cortes) - min(c["y"] for c in cortes) < 3
+    assert cortes[0]["x"] < cortes[1]["x"] < cortes[2]["x"]
+    assert all(c["y"] >= tres_d["y"] + tres_d["height"] - 3 for c in cortes)
+    # o 3D ocupa a largura toda e é mais alto que os cortes
+    assert tres_d["width"] > 2.5 * cortes[0]["width"]
+    assert tres_d["height"] > 1.2 * cortes[0]["height"]
+    nome = page.evaluate(f"() => {PINIA}._s.get('view').currentLayoutName")
+    assert nome == "3D Top", nome
+    # trocar de layout guarda a escolha
+    page.evaluate(f"() => {PINIA}._s.get('view').switchToNamedLayout('Four Up')")
+    assert page.evaluate("() => localStorage.getItem('catstudio.layout')") == "Four Up"
     assert not session.errors, session.errors

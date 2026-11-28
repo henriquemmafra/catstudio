@@ -86,6 +86,19 @@ export const getAvailableViews = () => {
 };
 
 export const DefaultNamedLayouts: Record<string, LayoutConfig> = {
+  // CatStudio: o layout titular. O 3D em cima, maior, e os três cortes
+  // alinhados embaixo.
+  '3D Top': {
+    direction: 'column',
+    sizes: [3, 2],
+    items: [
+      'volume',
+      {
+        direction: 'row',
+        items: ['axial', 'coronal', 'sagittal'],
+      },
+    ],
+  },
   'Four Up': [
     ['axial', 'coronal'],
     ['sagittal', 'volume'],

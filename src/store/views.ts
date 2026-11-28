@@ -97,6 +97,24 @@ function generateLayoutFromGrid(size: [number, number]): Layout {
   };
 }
 
+const LAYOUT_KEY = 'catstudio.layout';
+
+function rememberedLayout(): string | null {
+  try {
+    return localStorage.getItem(LAYOUT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function rememberLayout(name: string) {
+  try {
+    localStorage.setItem(LAYOUT_KEY, name);
+  } catch {
+    // sem armazenamento: vale só nesta sessão
+  }
+}
+
 function sameLayout(a: Layout, b: Layout): boolean {
   return (
     a.direction === b.direction &&
@@ -133,7 +151,11 @@ export const useViewStore = defineStore('view', () => {
   const parsedDefaultLayouts = parseNamedLayouts(DefaultNamedLayouts);
 
   const defaultNamedLayoutEntries = Object.entries(parsedDefaultLayouts);
-  const firstLayout = defaultNamedLayoutEntries[0][1];
+  // CatStudio: abre no último layout escolhido (guardado no navegador);
+  // sem escolha, no primeiro da lista
+  const firstLayout =
+    parsedDefaultLayouts[rememberedLayout() ?? ''] ??
+    defaultNamedLayoutEntries[0][1];
 
   const layout = ref<Layout>(firstLayout.layout);
   // which assigns view IDs to layout slots
@@ -303,6 +325,7 @@ export const useViewStore = defineStore('view', () => {
     if (!namedLayout) {
       throw new Error(`Named layout "${name}" not found`);
     }
+    rememberLayout(name);
     applyLayoutChange(namedLayout.layout, {
       updateSlots: () => {
         namedLayout.views.forEach((viewInit, index) => {

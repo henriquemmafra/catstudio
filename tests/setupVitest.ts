@@ -1,4 +1,4 @@
-import { expect } from 'vitest';
+import { beforeEach, expect } from 'vitest';
 
 const EPSILON = 1e-6;
 
@@ -28,4 +28,15 @@ expect.extend({
         `${received} is${isNot ? ' not' : ''} almost equal to ${expected}`,
     };
   },
+});
+
+// CatStudio: os testes herdados do VolView contam com o layout de quatro
+// quadrantes ao abrir (o titular do site é o 3D em cima, e a última escolha
+// fica guardada: aqui ela volta ao começo antes de cada teste)
+beforeEach(() => {
+  try {
+    localStorage.setItem('catstudio.layout', 'Four Up');
+  } catch {
+    // ambiente sem armazenamento
+  }
 });
