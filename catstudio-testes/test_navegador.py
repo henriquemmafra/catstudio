@@ -1909,3 +1909,21 @@ def test_layout_titular_3d_em_cima_e_cortes_embaixo(session):
     page.evaluate(f"() => {PINIA}._s.get('view').switchToNamedLayout('Four Up')")
     assert page.evaluate("() => localStorage.getItem('catstudio.layout')") == "Four Up"
     assert not session.errors, session.errors
+
+
+def test_visual_do_diretor_com_um_clique_no_3d(session):
+    """"Visual do diretor" nas Ferramentas 3D põe a paleta de tecidos e a luz
+    do diretor de arte na vista 3D, sem passar pelo diretor."""
+    page = session.page
+    session.open_files(files_of("ax_main"))
+    page.wait_for_timeout(5000)
+    view = page.get_by_test_id("vtk-view vtk-volume-view").first
+    _open_sculpt(page)
+    antes = _sculpt_shot(page, view)
+    page.get_by_test_id("sculpt-director-look").click()
+    page.wait_for_timeout(1500)
+    assert "diretor" in _sculpt_status(page)
+    depois = _sculpt_shot(page, view)
+    assert np.abs(antes - depois).mean() > 1
+    assert depois.std() > 2
+    assert not session.errors, session.errors

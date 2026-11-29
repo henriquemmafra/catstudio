@@ -117,6 +117,11 @@ para conferir e o limiar tem um controle. Conta só o sangue acima do limiar
 (papilares e trabéculas ficam de fora), na resolução cheia do exame, e é o
 volume da fase aberta. Passou de 700 mL, avisa que vazou.
 
+**Visual do diretor com um clique**: em Ferramentas 3D, "Visual do diretor"
+põe na vista 3D as cores de tecidos e a luz do diretor de arte. O caminho
+inverso continua: no diretor, "Editar no 3D" leva a imagem pronta (cores, luz
+e corte) para a vista 3D.
+
 **Layout titular**: o exame abre com o 3D em cima, maior, e os três cortes
 (axial, coronal, sagital) alinhados embaixo. Os outros layouts continuam no
 menu de layouts, e o último escolhido fica guardado no navegador.

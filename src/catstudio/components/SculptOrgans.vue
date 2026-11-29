@@ -1,14 +1,25 @@
 <script setup lang="ts">
 /**
- * CatStudio — atalhos de órgão das Ferramentas 3D: deixar só os pulmões ou
- * só o coração (cada um aparece nos modos de exame em que faz sentido).
+ * CatStudio — atalhos das Ferramentas 3D: o visual do diretor de arte, e
+ * deixar só os pulmões ou só o coração (cada um aparece nos modos de exame em que faz sentido).
  */
 defineProps<{ busy: boolean; lungs: boolean; heart: boolean }>();
-defineEmits<{ lungs: []; heart: [] }>();
+defineEmits<{ lungs: []; heart: []; look: [] }>();
 </script>
 
 <template>
   <div class="organs">
+    <v-btn
+      size="small"
+      variant="tonal"
+      prepend-icon="mdi-movie-open-star-outline"
+      :disabled="busy"
+      title="Põe nesta vista as cores de tecidos e a luz do diretor de arte"
+      data-testid="sculpt-director-look"
+      @click="$emit('look')"
+    >
+      Visual do diretor
+    </v-btn>
     <v-btn
       v-if="lungs"
       size="small"

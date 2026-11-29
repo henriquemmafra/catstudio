@@ -42,13 +42,8 @@ import SculptOptions from '@/src/catstudio/components/SculptOptions.vue';
 import SculptOrgans from '@/src/catstudio/components/SculptOrgans.vue';
 import { showsTool } from '@/src/catstudio/examMode';
 import { isUndoKey } from '@/src/catstudio/sculpt/keys';
-import {
-  keepHeart,
-  keepLungs,
-  LUNG_PALETTE,
-} from '@/src/catstudio/sculpt/lungs';
-import { allPalettes, applyPalette } from '@/src/catstudio/paletteStore';
-import { choosePreset } from '@/src/catstudio/lightLook';
+import { directorLook, lungsWithLook } from '@/src/catstudio/sculpt/look';
+import { keepHeart } from '@/src/catstudio/sculpt/lungs';
 import SculptHighlight from '@/src/catstudio/components/SculptHighlight.vue';
 import { shouldAutoCut } from '@/src/catstudio/sculpt/autoTable';
 import {
@@ -318,16 +313,14 @@ const detectBoneNow = () => run(findBone);
 const removeTableNow = () => run(removeTable);
 const heartOnlyNow = () => run(keepHeart);
 
-/** Um clique: esconde tudo menos os pulmões e põe as cores de pulmão. */
-const lungsOnlyNow = () =>
-  run((where) => {
-    const phrase = keepLungs(where);
-    const palette = allPalettes().find((p) => p.id === LUNG_PALETTE);
-    if (palette && viewId.value)
-      applyPalette({ viewID: viewId.value, imageID: where.imageID }, palette);
-    choosePreset('diretor');
-    return phrase;
-  });
+const lungsOnlyNow = () => run(lungsWithLook(viewId.value));
+
+// um clique: cores de tecidos e luz do diretor de arte, sem cortar nada
+function directorLookNow() {
+  if (imageId.value) directorLook(viewId.value, imageId.value);
+  message.value =
+    'Cores e luz do diretor de arte. O corte é na caixa de recorte.';
+}
 
 // tirar a mesa sozinho, uma vez por exame, quando o volume do 3D fica pronto
 watch(
@@ -442,6 +435,7 @@ function restore() {
         :busy="busy"
         :lungs="showsTool(imageId, 'pulmoes')"
         :heart="showsTool(imageId, 'coracao')"
+        @look="directorLookNow"
         @lungs="lungsOnlyNow"
         @heart="heartOnlyNow"
       />
