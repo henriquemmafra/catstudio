@@ -1373,14 +1373,47 @@ def test_camadas_e_destaque_segurando_o_cursor(session):
     page.mouse.up()
     page.wait_for_timeout(500)
     assert "Destacado" in _sculpt_status(page), _sculpt_status(page)
-    assert page.get_by_test_id("sculpt-highlight").count() == 1
-    page.get_by_test_id("sculpt-close").click()
-    im = _rgb_3d(page, view)
-    vermelho = int(((im[..., 0] > 180) & (im[..., 1] < 120) & (im[..., 2] < 120)).sum())
-    assert vermelho > 300, vermelho
-    _open_sculpt(page)
-    page.get_by_test_id("sculpt-highlight-clear").click()
-    assert page.get_by_test_id("sculpt-highlight").count() == 0
+    # o que cresceu virou o primeiro objeto da lista de Anatomia
+    assert page.get_by_test_id("anatomy-object-1").count() == 1
+    assert page.get_by_test_id("anatomy-name-1").input_value() == "Objeto 1"
+
+    def pixels(canal):
+        page.get_by_test_id("sculpt-close").click()
+        im = _rgb_3d(page, view)
+        _open_sculpt(page)
+        outros = [c for c in range(3) if c != canal]
+        return int(((im[..., canal] > 180) & (im[..., outros[0]] < 120) & (im[..., outros[1]] < 120)).sum())
+
+    assert pixels(0) > 300   # nasce vermelho
+    # a cor é do objeto: verde não existe na paleta, então mede só ele
+    page.get_by_test_id("anatomy-color-1").fill("#00ff00")
+    vermelho = lambda: pixels(1)
+    pintado = vermelho()
+    assert pintado > 300, pintado
+    # o visto esconde o objeto; de volta, ele reaparece na cor dele
+    page.get_by_test_id("anatomy-visible-1").click()
+    assert vermelho() < 0.1 * pintado
+    page.get_by_test_id("anatomy-visible-1").click()
+    assert vermelho() > 0.8 * pintado
+    # dilatar aumenta o objeto; desgastar diminui
+    lista = lambda: page.evaluate(
+        f"() => {PINIA} && JSON.stringify(__catstudio.anatomy({ids}).objects.map(o => [o.id, o.name, o.voxels]))")
+    antes = json.loads(lista())[0][2]
+    page.get_by_test_id("anatomy-dilate").click()
+    maior = json.loads(lista())[0][2]
+    assert maior > antes, (antes, maior)
+    page.get_by_test_id("anatomy-erode").click()
+    page.get_by_test_id("anatomy-erode").click()
+    assert json.loads(lista())[0][2] < antes
+    # um segundo objeto, com nome; tirar da lista devolve os voxels à base
+    page.get_by_test_id("anatomy-add").click()
+    page.get_by_test_id("anatomy-name-2").fill("Vasos")
+    page.get_by_test_id("anatomy-name-2").press("Enter")
+    assert [o[1] for o in json.loads(lista())] == ["Objeto 1", "Vasos"]
+    page.get_by_test_id("anatomy-remove-2").click()
+    page.get_by_test_id("anatomy-remove-1").click()
+    assert page.get_by_test_id("anatomy-object-1").count() == 0
+    assert vermelho() < 0.1 * pintado
     assert not session.errors, session.errors
 
 

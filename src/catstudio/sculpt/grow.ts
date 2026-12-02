@@ -28,8 +28,10 @@ export interface Grower {
 export interface GrowOptions {
   threshold: number;
   keep: boolean;
-  /** pinta 1 nesta máscara (destaque) em vez de mexer no que está escondido */
+  /** pinta nesta máscara (objetos) em vez de mexer no que está escondido */
   into?: Uint8Array;
+  /** o que pintar em `into`: o número do objeto (1 se não vier) */
+  value?: number;
 }
 
 /**
@@ -53,7 +55,7 @@ export function startGrow(
     head: 0,
     keep: options.keep,
     target: into ?? grid.hidden,
-    value: into || !options.keep ? 1 : 0,
+    value: into ? (options.value ?? 1) : Number(!options.keep),
   };
   paint(grower, 0);
   return grower;

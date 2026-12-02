@@ -140,23 +140,28 @@ watchDebounced(
   { immediate: true, debounce: 200, maxWait: 1200 }
 );
 
-// só a cor interessa aqui: o destaque muda a cada passo do "crescer", e
+// só as cores interessam aqui: os objetos mudam a cada passo do "crescer", e
 // redesenhar os cortes a cada passo atrasaria o 3D
-const tintOf = computed(() => {
+const tintsOf = computed(() => {
   const id = imageID.value;
-  return (id && highlightViews[id]?.color) || DEFAULT_HIGHLIGHT.color;
+  const objects = (id && highlightViews[id]?.objects) || [];
+  return objects.map((o) => [o.id, o.color] as const);
 });
 
 watchEffect(() => {
-  const tint = tintOf.value;
   colors.removeAllPoints();
   opacity.removeAllPoints();
   colors.addRGBPoint(0, 0, 0, 0);
   colors.addRGBPoint(ERASED, ...hexToUnit(ERASED_COLOR));
-  colors.addRGBPoint(HIGHLIGHTED, ...hexToUnit(tint));
   opacity.addPoint(0, 0);
   opacity.addPoint(ERASED, 0.3);
-  opacity.addPoint(HIGHLIGHTED, 0.5);
+  const tints = tintsOf.value.length
+    ? tintsOf.value
+    : [[1, DEFAULT_HIGHLIGHT.color] as const];
+  tints.forEach(([id, tint]) => {
+    colors.addRGBPoint(HIGHLIGHTED - 1 + id, ...hexToUnit(tint));
+    opacity.addPoint(HIGHLIGHTED - 1 + id, 0.5);
+  });
   rep.property.modified();
   view.requestRender();
 });

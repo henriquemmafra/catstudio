@@ -18,11 +18,13 @@ import {
   boneModeFor,
   boneOf,
   boneViews,
+  hiddenObjects,
   highlightOf,
   highlightViews,
   layersOf,
   sculptOf,
   sculptVersions,
+  trashShown,
 } from './state';
 
 /** Volumes-base por exame, para as ferramentas lerem os valores originais. */
@@ -40,9 +42,19 @@ function registerBase(imageID: string, image: vtkImageData) {
 export interface Layers {
   /** 1 = escondido pela escultura */
   hidden: Uint8Array | null;
-  /** > 0 = osso (ou a franja dele) */
+  /** > 0 = osso (ou a franja dele), ou o número do objeto de anatomia */
   bone: Uint8Array | null;
+  /**
+   * objetos de anatomia: o segundo componente leva o código do objeto (ver
+   * objectCode) em vez da densidade, para cada um sair na sua cor
+   */
+  coded?: boolean;
 }
+
+/** Distância entre os códigos de dois objetos no segundo componente. */
+export const OBJECT_STEP = 1000;
+/** Valor gravado no 3D para os voxels do objeto `id` (1, 2, 3…). */
+export const objectCode = (id: number) => id * OBJECT_STEP;
 
 /**
  * Osso translúcido: dois componentes por voxel. O primeiro leva tudo menos o
@@ -54,12 +66,13 @@ export function applySplit(
   target: TypedArray,
   air: number
 ) {
-  const { hidden, bone } = layers;
+  const { hidden, bone, coded } = layers;
   for (let i = 0; i < source.length; i++) {
     const gone = hidden ? hidden[i] === 1 : false;
-    const isBone = bone ? bone[i] > 0 : false;
-    target[2 * i] = gone || isBone ? air : source[i];
-    target[2 * i + 1] = !gone && isBone ? source[i] : air;
+    const focus = bone ? bone[i] : 0;
+    target[2 * i] = gone || focus > 0 ? air : source[i];
+    if (gone || focus === 0) target[2 * i + 1] = air;
+    else target[2 * i + 1] = coded ? objectCode(focus) : source[i];
   }
 }
 
@@ -152,9 +165,11 @@ export function union(
 /** O que está escondido: a escultura mais as camadas desligadas. */
 export function hiddenOf(imageID: string, dims: Dims): Uint8Array | null {
   const sculpt = sculptOf(imageID, dims);
+  // com a lixeira à mostra, o que foi apagado volta a aparecer
+  const erased = sculpt?.count && !trashShown(imageID) ? sculpt.hidden : null;
   return union(
-    sculpt?.count ? sculpt.hidden : null,
-    layersOf(imageID, dims)?.hidden ?? null
+    union(erased, layersOf(imageID, dims)?.hidden ?? null),
+    hiddenObjects(imageID, dims)
   );
 }
 
@@ -170,7 +185,11 @@ function planFor(imageID: string, image: vtkImageData): Plan | null {
   const dims = image.getDimensions() as Dims;
   const hidden = hiddenOf(imageID, dims);
   const highlight = highlightOf(imageID, dims);
-  if (highlight) return { mode: 'split', layers: { hidden, bone: highlight } };
+  if (highlight)
+    return {
+      mode: 'split',
+      layers: { hidden, bone: highlight, coded: true },
+    };
   const label = boneOf(imageID, dims);
   const mode = label ? boneModeFor(boneViews[imageID]?.opacity ?? 1) : 'none';
   if (!hidden && mode === 'none') return null;

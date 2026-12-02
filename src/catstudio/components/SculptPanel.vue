@@ -26,6 +26,7 @@ import {
   lasso,
   pick,
   presetThreshold,
+  reshapeObject,
   startGrowStroke,
 } from '@/src/catstudio/sculpt/tools';
 import {
@@ -44,7 +45,7 @@ import { showsTool } from '@/src/catstudio/examMode';
 import { isUndoKey } from '@/src/catstudio/sculpt/keys';
 import { directorLook, lungsWithLook } from '@/src/catstudio/sculpt/look';
 import { keepHeart } from '@/src/catstudio/sculpt/lungs';
-import SculptHighlight from '@/src/catstudio/components/SculptHighlight.vue';
+import SculptAnatomy from '@/src/catstudio/components/SculptAnatomy.vue';
 import { shouldAutoCut } from '@/src/catstudio/sculpt/autoTable';
 import {
   baseImageOf,
@@ -95,6 +96,14 @@ function target(): SculptTarget | null {
     aspect: rect.width / rect.height,
     planes: planes.value,
   };
+}
+
+// lista de Anatomia: dilatar/desgastar o objeto selecionado
+function reshape(how: 'dilatar' | 'desgastar') {
+  const where = target();
+  message.value = where
+    ? reshapeObject(where, how)
+    : 'O 3D ainda está carregando.';
 }
 
 function usePresetThreshold() {
@@ -429,7 +438,7 @@ function restore() {
           data-testid="sculpt-brush-size"
         />
       </label>
-      <sculpt-highlight :image-id="imageId" />
+      <sculpt-anatomy :image-id="imageId" @reshape="reshape" />
 
       <sculpt-organs
         :busy="busy"

@@ -55,7 +55,12 @@ import {
   highlightViews,
   sculptVersions,
 } from '@/src/catstudio/sculpt/state';
-import { focusOf, guardOpacity } from '@/src/catstudio/sculpt/useSculptedImage';
+import {
+  OBJECT_STEP,
+  focusOf,
+  guardOpacity,
+  objectCode,
+} from '@/src/catstudio/sculpt/useSculptedImage';
 import { opacityPerMm } from '@/src/catstudio/paletteStore';
 import type vtkVolumeProperty from '@kitware/vtk.js/Rendering/Core/VolumeProperty';
 import type vtkRenderer from '@kitware/vtk.js/Rendering/Core/Renderer';
@@ -309,11 +314,12 @@ function catstudioLook(renderer: vtkRenderer, property: vtkVolumeProperty) {
 //    fica com o peso escolhido (translúcido e mais escuro).
 const highlightColor = vtkColorTransferFunction.newInstance();
 const highlightOpacity = vtkPiecewiseFunction.newInstance();
-// o que foi destacado vale ≥ o limiar do crescimento; fora dele é "ar"
-highlightOpacity.addPoint(-3000, 0);
-highlightOpacity.addPoint(-600, 0);
-highlightOpacity.addPoint(-300, 0.9);
-highlightOpacity.addPoint(6000, 0.9);
+// o segundo componente leva o código do objeto (1000, 2000…): abaixo do
+// primeiro código é "ar" (inclusive o valor dos escondidos)
+highlightOpacity.addPoint(-40000, 0);
+highlightOpacity.addPoint(0.4 * OBJECT_STEP, 0);
+highlightOpacity.addPoint(0.6 * OBJECT_STEP, 0.9);
+highlightOpacity.addPoint(40000, 0.9);
 onScopeDispose(() => {
   highlightColor.delete();
   highlightOpacity.delete();
@@ -323,13 +329,17 @@ function useFocus(id: string) {
   const { property } = rep;
   if (focusOf(id) === 'destaque') {
     const look = highlightViews[id];
-    const [r, g, b] = parseHex(look.color);
+    // cada objeto na sua cor: um degrau por código
     highlightColor.removeAllPoints();
-    highlightColor.addRGBPoint(-3000, r, g, b);
-    highlightColor.addRGBPoint(6000, r, g, b);
+    look.objects.forEach((object) => {
+      const [r, g, b] = parseHex(object.color);
+      const code = objectCode(object.id);
+      highlightColor.addRGBPoint(code - 0.49 * OBJECT_STEP, r, g, b);
+      highlightColor.addRGBPoint(code + 0.49 * OBJECT_STEP, r, g, b);
+    });
     property.setRGBTransferFunction(1, highlightColor);
     property.setScalarOpacity(1, highlightOpacity);
-    property.setComponentWeight(0, look.rest);
+    property.setComponentWeight(0, look.baseVisible ? look.rest : 0);
     property.setComponentWeight(1, 1);
     return;
   }

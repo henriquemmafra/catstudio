@@ -227,6 +227,34 @@ vistas em fantoma: os pontos provavelmente pedem ajuste no exame real.
   "mostra tudo" volta. A região do pulmão é a do ar interno, então vasos
   grandes do hilo e lesões coladas na parede podem ficar de fora.
 
+### Lista de Anatomia (objetos com nome, como no Vitrea)
+
+Nas Ferramentas 3D há uma lista **Anatomia**:
+
+- **Base**: o exame. O visto esconde tudo o que não é objeto; a transparência
+  da base aparece quando há objetos.
+- **Lixeira**: o que foi apagado (borracha, laço, tirar a mesa…). O visto
+  mostra de novo, sem perder o que foi apagado.
+- **Objetos** ("Objeto 1", "Vasos", "VD"…): cada um com visto de
+  mostrar/esconder, cor, nome editável, volume em mL e um × que o tira da
+  lista (os voxels voltam para a base). Até 24.
+
+"Destacar › Crescer" (apertar e segurar em cima de um vaso ou órgão) põe o que
+cresce no objeto selecionado; "+ objeto" cria outro, para separar estruturas.
+**Dilatar** e **Desgastar** engordam ou emagrecem o objeto selecionado, uma
+camada de voxel por clique. Cada objeto sai na sua cor no 3D e por cima dos
+cortes 2D.
+
+Como é feito: uma máscara guarda o número do objeto de cada voxel
+(`src/catstudio/sculpt/state.ts`). No 3D, o volume vai com dois componentes: o
+primeiro é o exame sem os objetos; o segundo leva o código do objeto (1000,
+2000…) e uma função de cor em degraus dá a cor de cada um. Por isso o objeto
+aparece como superfície lisa numa cor só, sem a textura da densidade.
+
+Limites: o "crescer" para o objeto não entra no Ctrl+Z (o × desfaz o objeto
+inteiro); a foto final no processador ainda não pinta os objetos; mudar a
+qualidade do 3D (resolução do volume) recomeça a lista.
+
 ### O que está escondido não aparece em janela nenhuma
 
 Camadas desligadas ("Fora do corpo", "Pele"…), mesa tirada e tudo o que a

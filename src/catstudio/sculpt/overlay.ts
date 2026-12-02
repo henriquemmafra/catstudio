@@ -35,8 +35,8 @@ watch(
 export const AIR_HU = -400;
 
 /**
- * Preenche `out` com 0 (nada), 1 (apagado) ou 2 (destacado; o destaque ganha
- * do apagado). O apagado só é marcado onde há tecido (`density` acima de
+ * Preenche `out` com 0 (nada), 1 (apagado) ou 2, 3, 4… (objetos de anatomia 1,
+ * 2, 3…; o objeto ganha do apagado). O apagado só é marcado onde há tecido (`density` acima de
  * AIR_HU). Devolve quantos voxels ficaram marcados.
  */
 export function overlayLabels(
@@ -48,7 +48,7 @@ export function overlayLabels(
   let marked = 0;
   for (let i = 0; i < out.length; i++) {
     let label = 0;
-    if (highlight?.[i]) label = HIGHLIGHTED;
+    if (highlight?.[i]) label = HIGHLIGHTED - 1 + highlight[i];
     else if (hidden?.[i] && (!density || density[i] > AIR_HU)) label = ERASED;
     out[i] = label;
     if (label) marked += 1;

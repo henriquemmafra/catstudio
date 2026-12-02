@@ -265,32 +265,124 @@ export function setLayerVisible(imageID: string, layer: Layer, on: boolean) {
   bump(imageID);
 }
 
-// ---------- destaque ----------
+// ---------- anatomia (objetos com nome) ----------
+//
+// A lista de Anatomia, como nas estações de trabalho: "Base" é o exame, a
+// "Lixeira" é o que foi apagado, e cada objeto ("Vasos", "VD"…) é um conjunto
+// de voxels com nome, cor e um visto de mostrar/esconder. A máscara guarda,
+// por voxel, o número do objeto (0 = base). O antigo "destaque" é o primeiro
+// objeto.
 
 interface Highlight {
   dims: Dims;
-  /** 1 = destacado */
+  /** número do objeto de cada voxel; 0 = nenhum */
   mask: Uint8Array;
 }
 
 const highlights = new Map<string, Highlight>();
 
-export interface HighlightView {
-  voxels: number;
-  /** quanto do resto aparece, 0–1 */
-  rest: number;
+export interface AnatomyObject {
+  id: number;
+  name: string;
   /** #rrggbb */
   color: string;
+  visible: boolean;
+  voxels: number;
+}
+
+export interface HighlightView {
+  /** voxels em objetos visíveis */
+  voxels: number;
+  /** quanto do resto (a base) aparece, 0–1 */
+  rest: number;
+  /** cor do objeto selecionado, #rrggbb */
+  color: string;
+  objects: AnatomyObject[];
+  /** objeto que recebe o "crescer" */
+  selected: number;
+  baseVisible: boolean;
+  /** mostrar de novo o que foi apagado */
+  trashVisible: boolean;
 }
 
 export const highlightViews = reactive<Record<string, HighlightView>>({});
 
-export const DEFAULT_HIGHLIGHT: Omit<HighlightView, 'voxels'> = {
+export const DEFAULT_HIGHLIGHT = {
   rest: 0.25,
   color: '#ff3b30',
 };
 
-/** A máscara de destaque do exame (criada vazia se ainda não houver). */
+/** Cores dos objetos novos, na ordem. */
+export const OBJECT_COLORS = [
+  '#ff3b30',
+  '#34c8ff',
+  '#ffd60a',
+  '#30d158',
+  '#bf5af2',
+  '#ff9f0a',
+  '#64d2ff',
+  '#ff6fb5',
+];
+/** O número do objeto cabe num byte, e a vista 3D separa as cores por faixa. */
+export const MAX_OBJECTS = 24;
+
+function viewOf(imageID: string): HighlightView {
+  highlightViews[imageID] ??= {
+    ...DEFAULT_HIGHLIGHT,
+    voxels: 0,
+    objects: [],
+    selected: 0,
+    baseVisible: true,
+    trashVisible: false,
+  };
+  return highlightViews[imageID];
+}
+
+export const anatomyOf = (imageID: string): HighlightView | null =>
+  highlightViews[imageID] ?? null;
+
+/** Cria um objeto vazio e o seleciona; null se a lista está cheia. */
+export function addObject(
+  imageID: string,
+  name?: string
+): AnatomyObject | null {
+  const view = viewOf(imageID);
+  let id = 1;
+  while (view.objects.some((o) => o.id === id)) id += 1;
+  if (id > MAX_OBJECTS) return null;
+  const object: AnatomyObject = {
+    id,
+    name: name?.trim() || `Objeto ${id}`,
+    color: OBJECT_COLORS[(id - 1) % OBJECT_COLORS.length],
+    visible: true,
+    voxels: 0,
+  };
+  view.objects.push(object);
+  view.selected = id;
+  view.color = object.color;
+  return object;
+}
+
+/** O objeto que recebe o "crescer" (cria o primeiro, se não houver). */
+export function targetObject(imageID: string): AnatomyObject {
+  const view = viewOf(imageID);
+  return (
+    view.objects.find((o) => o.id === view.selected) ??
+    view.objects[0] ??
+    addObject(imageID)!
+  );
+}
+
+export function selectObject(imageID: string, id: number) {
+  const view = highlightViews[imageID];
+  const object = view?.objects.find((o) => o.id === id);
+  if (!view || !object) return;
+  view.selected = id;
+  view.color = object.color;
+  bump(imageID);
+}
+
+/** A máscara dos objetos do exame (criada vazia se ainda não houver). */
 export function highlightMask(imageID: string, dims: Dims): Uint8Array {
   const known = highlights.get(imageID);
   if (known && sameDims(known.dims, dims)) return known.mask;
@@ -299,6 +391,7 @@ export function highlightMask(imageID: string, dims: Dims): Uint8Array {
   return mask;
 }
 
+/** A máscara dos objetos, se algum objeto visível tem voxels. */
 export function highlightOf(imageID: string, dims: Dims): Uint8Array | null {
   const known = highlights.get(imageID);
   const view = highlightViews[imageID];
@@ -306,30 +399,94 @@ export function highlightOf(imageID: string, dims: Dims): Uint8Array | null {
   return known.mask;
 }
 
-/** Avisa que a máscara de destaque mudou (depois de crescer). */
+/** 1 = voxel de um objeto com o visto desligado; null se não há nenhum. */
+export function hiddenObjects(imageID: string, dims: Dims): Uint8Array | null {
+  const known = highlights.get(imageID);
+  const view = highlightViews[imageID];
+  if (!known || !view || !sameDims(known.dims, dims)) return null;
+  const off = new Uint8Array(256);
+  let any = false;
+  view.objects.forEach((o) => {
+    if (o.visible || !o.voxels) return;
+    off[o.id] = 1;
+    any = true;
+  });
+  if (!any) return null;
+  const out = new Uint8Array(known.mask.length);
+  for (let i = 0; i < out.length; i++) out[i] = off[known.mask[i]];
+  return out;
+}
+
+/** Avisa que a máscara dos objetos mudou (depois de crescer, dilatar…). */
 export function updateHighlight(imageID: string) {
   const known = highlights.get(imageID);
   if (!known) return;
+  const view = viewOf(imageID);
+  const counts = new Uint32Array(256);
+  for (let i = 0; i < known.mask.length; i++) counts[known.mask[i]] += 1;
   let voxels = 0;
-  for (let i = 0; i < known.mask.length; i++) voxels += known.mask[i];
-  const view = highlightViews[imageID] ?? { ...DEFAULT_HIGHLIGHT, voxels: 0 };
-  highlightViews[imageID] = { ...view, voxels };
+  view.objects.forEach((o) => {
+    o.voxels = counts[o.id];
+    if (o.visible) voxels += o.voxels;
+  });
+  view.voxels = voxels;
   bump(imageID);
+}
+
+export function setObject(
+  imageID: string,
+  id: number,
+  change: Partial<Pick<AnatomyObject, 'name' | 'color' | 'visible'>>
+) {
+  const view = highlightViews[imageID];
+  const object = view?.objects.find((o) => o.id === id);
+  if (!view || !object) return;
+  Object.assign(object, change);
+  if (view.selected === id) view.color = object.color;
+  updateHighlight(imageID);
+}
+
+/** Tira o objeto da lista; os voxels dele voltam para a base. */
+export function removeObject(imageID: string, id: number) {
+  const view = highlightViews[imageID];
+  const known = highlights.get(imageID);
+  if (!view) return;
+  if (known)
+    for (let i = 0; i < known.mask.length; i++)
+      if (known.mask[i] === id) known.mask[i] = 0;
+  view.objects = view.objects.filter((o) => o.id !== id);
+  if (view.selected === id) view.selected = view.objects[0]?.id ?? 0;
+  updateHighlight(imageID);
 }
 
 export function clearHighlight(imageID: string) {
   highlights.delete(imageID);
-  if (highlightViews[imageID]) highlightViews[imageID].voxels = 0;
+  const view = highlightViews[imageID];
+  if (view) {
+    view.voxels = 0;
+    view.objects = [];
+    view.selected = 0;
+    view.baseVisible = true;
+  }
   bump(imageID);
 }
 
 export function setHighlightLook(
   imageID: string,
-  look: Partial<Omit<HighlightView, 'voxels'>>
+  look: Partial<
+    Pick<HighlightView, 'rest' | 'color' | 'baseVisible' | 'trashVisible'>
+  >
 ) {
-  const view = highlightViews[imageID];
-  if (view) Object.assign(view, look);
+  const view = viewOf(imageID);
+  Object.assign(view, look);
+  const selected = view.objects.find((o) => o.id === view.selected);
+  if (look.color && selected) selected.color = look.color;
+  bump(imageID);
 }
+
+/** A lixeira está à mostra? (o que foi apagado volta a aparecer) */
+export const trashShown = (imageID: string) =>
+  highlightViews[imageID]?.trashVisible ?? false;
 
 /** Esquece a escultura (ao fechar o exame). */
 export function forgetSculpts() {
@@ -338,6 +495,7 @@ export function forgetSculpts() {
     ...bones.keys(),
     ...layerStates.keys(),
     ...highlights.keys(),
+    ...Object.keys(highlightViews),
   ];
   ids.forEach((imageID) => {
     sculpts.delete(imageID);

@@ -99,8 +99,8 @@ export const SCULPT_TOOLS: SculptTool[] = [
     group: 'destacar',
     icon: 'mdi-marker',
     short: 'Crescer',
-    title: 'Crescer: destacar',
-    hint: 'Aperte e segure em cima do vaso ou órgão: ele vai sendo pintado na cor de destaque e o resto fica translúcido. Solte para parar; repita para somar outros.',
+    title: 'Crescer: para o objeto',
+    hint: 'Aperte e segure em cima do vaso ou órgão: ele entra no objeto selecionado na lista de Anatomia, na cor dele, e o resto fica translúcido. Solte para parar; repita para somar. Para separar em outro objeto, crie um com "+ objeto" antes.',
   },
 ];
 

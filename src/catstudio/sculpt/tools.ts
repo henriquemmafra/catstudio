@@ -26,6 +26,7 @@ import {
   boneViews,
   editSculpt,
   highlightMask,
+  targetObject,
   layersOf,
   setBone,
   setLayers,
@@ -34,7 +35,7 @@ import {
 import { type Grower, grownVoxels, growLayers, startGrow } from './grow';
 import { BONE_LOW, countBone, detectBone, toggleBone } from './bone';
 import { chestZoneOf } from './chestImage';
-import { removeOutsideBody } from './body';
+import { dilate, erode, removeOutsideBody } from './body';
 import { classify } from './layers';
 import { hiddenOf as hiddenNow, union } from './useSculptedImage';
 
@@ -268,10 +269,12 @@ function startHighlightStroke(
   const into = highlightMask(target.imageID, dims);
   const blocked =
     hiddenNow(target.imageID, dims) ?? new Uint8Array(into.length);
+  const object = targetObject(target.imageID);
   const grower = startGrow(gridOf(target, blocked), seed, {
     threshold: request.threshold,
     keep: false,
     into,
+    value: object.id,
   });
   if (!grower) return null;
   updateHighlight(target.imageID);
@@ -279,10 +282,56 @@ function startHighlightStroke(
     step: () => {
       growLayers(grower, LAYERS_PER_STEP);
       updateHighlight(target.imageID);
-      return `Destacando… ${growText(target, grower)}. Solte para parar.`;
+      return `${object.name}: crescendo… ${growText(target, grower)}. Solte para parar.`;
     },
-    finish: () => `Destacado: ${growText(target, grower)}.`,
+    finish: () => `Destacado em "${object.name}": ${growText(target, grower)}.`,
   };
+}
+
+/** Máscara (0/1) dos voxels com o rótulo `id`. */
+function maskOfLabel(labels: Uint8Array, id: number): Uint8Array {
+  const mine = new Uint8Array(labels.length);
+  for (let i = 0; i < labels.length; i++) mine[i] = Number(labels[i] === id);
+  return mine;
+}
+
+/**
+ * Leva a mudança de forma para os rótulos: o que saiu volta para a base; o
+ * que entrou só toma voxels livres (da base e não apagados).
+ */
+function relabel(
+  labels: Uint8Array,
+  shape: { before: Uint8Array; after: Uint8Array; id: number },
+  blocked: Uint8Array | null
+) {
+  const { before, after, id } = shape;
+  for (let i = 0; i < labels.length; i++) {
+    if (after[i] === before[i]) continue;
+    if (!after[i]) labels[i] = 0;
+    else if (!labels[i] && !blocked?.[i]) labels[i] = id;
+  }
+}
+
+/** Dilatar ou desgastar o objeto selecionado, uma camada de voxel por vez. */
+export function reshapeObject(
+  target: SculptTarget,
+  how: 'dilatar' | 'desgastar'
+): string {
+  const dims = dimsOf(target.base);
+  const object = targetObject(target.imageID);
+  const labels = highlightMask(target.imageID, dims);
+  const before = maskOfLabel(labels, object.id);
+  if (!before.includes(1))
+    return `"${object.name}" está vazio: cresça uma estrutura nele antes.`;
+  const after = how === 'dilatar' ? dilate(before, dims) : erode(before, dims);
+  relabel(
+    labels,
+    { before, after, id: object.id },
+    hiddenNow(target.imageID, dims)
+  );
+  updateHighlight(target.imageID);
+  const done = how === 'dilatar' ? 'dilatado' : 'desgastado';
+  return `"${object.name}" ${done}: ${formatMl(volumeMl(target.base, object.voxels))}.`;
 }
 
 /**
