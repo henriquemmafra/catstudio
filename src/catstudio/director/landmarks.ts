@@ -105,7 +105,7 @@ const AIR = -400;
  * Marca o ar de fora do corpo: em cada corte axial, o ar ligado à borda do
  * corte. O que sobra de ar é interno (pulmão, via aérea, gás intestinal).
  */
-function outsideAir({ n, hu }: Grid): Uint8Array {
+export function outsideAir({ n, hu }: Grid): Uint8Array {
   const [nx, ny, nz] = n;
   const out = new Uint8Array(hu.length);
   const stack = new Int32Array(nx * ny);

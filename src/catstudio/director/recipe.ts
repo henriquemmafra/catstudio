@@ -52,6 +52,10 @@ export type Alignment = (typeof ALIGNMENTS)[number];
 export const ISOLATIONS = ['nada', 'pulmoes'] as const;
 export type Isolation = (typeof ISOLATIONS)[number];
 
+/** O que a reconstrução 3D tira de cima (pele e gordura subcutânea). */
+export const REMOVALS = ['nada', 'pele'] as const;
+export type Removal = (typeof REMOVALS)[number];
+
 export const FIELDS = ['tudo', 'torax', 'abdome'] as const;
 export type Field = (typeof FIELDS)[number];
 
@@ -101,6 +105,7 @@ export interface Recipe {
   titulo: string;
   alinhamento: Alignment;
   isolar: Isolation;
+  retirar: Removal;
 }
 
 export const THICKNESS_LIMITS = [1, 300] as const;
@@ -122,6 +127,7 @@ export const defaultRecipe = (): Recipe => ({
   titulo: '',
   alinhamento: 'paciente',
   isolar: 'nada',
+  retirar: 'nada',
 });
 
 const oneOf = <T extends string>(
@@ -166,6 +172,7 @@ export function sanitizeRecipe(raw: unknown, base = defaultRecipe()): Recipe {
     titulo: typeof r.titulo === 'string' ? r.titulo.slice(0, 120) : base.titulo,
     alinhamento: oneOf(r.alinhamento, ALIGNMENTS, base.alinhamento),
     isolar: oneOf(r.isolar, ISOLATIONS, base.isolar),
+    retirar: oneOf(r.retirar, REMOVALS, base.retirar),
   };
 }
 
@@ -250,6 +257,9 @@ function lookParts(recipe: Recipe): string[] {
     return [
       `reconstrução 3D recortada no plano, ${mm(recipe.espessura)} de profundidade`,
       `cores: ${STYLE_BY_WINDOW[recipe.janela] ?? 'tecidos'}`,
+      ...(recipe.retirar === 'pele'
+        ? ['sem a pele e a gordura subcutânea']
+        : []),
     ];
   const projection =
     recipe.projecao === 'fina'

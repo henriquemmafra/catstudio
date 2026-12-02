@@ -353,6 +353,32 @@ const ONLY_LUNGS =
 const SHOW_ALL =
   /corpo (todo|inteiro)|mostra(r)? tudo|tira(r)? (o )?isolamento|sem isolar/;
 
+const SKIN =
+  '(?:a\\s+|o\\s+)?(?:pele|gordura|tecido subcutane\\w*|subcutane\\w*)';
+const NO_SKIN = new RegExp(
+  `\\b(?:remov\\w*|retir\\w*|tir(?:a|e|ar|ando)|sem|escond\\w*|ocult\\w*|apag\\w*)\\s+${SKIN}|descasc`
+);
+const WITH_SKIN = new RegExp(
+  `\\b(?:com|volt\\w*|mostr\\w*|recoloc\\w*|devolv\\w*|repo\\w*|ponh\\w*|coloc\\w*)\\s+(?:de volta\\s+)?${SKIN}`
+);
+
+/** Pele e gordura subcutânea fora (ou de volta) na reconstrução 3D. */
+function applySkin(draft: Draft) {
+  const { t, recipe } = draft;
+  if (NO_SKIN.test(t)) {
+    recipe.retirar = 'pele';
+    if (recipe.projecao !== '3d') {
+      recipe.espessura = DEFAULT_DEPTH;
+      recipe.projecao = '3d';
+    }
+    draft.understood = true;
+  } else if (WITH_SKIN.test(t)) {
+    recipe.retirar = 'nada';
+    draft.understood = true;
+  } else if (SHOW_ALL.test(t)) recipe.retirar = 'nada';
+  if (recipe.projecao !== '3d') recipe.retirar = 'nada';
+}
+
 /** Eixos do paciente ou do aparelho; pulmões isolados no 3D. */
 function applyExtras(draft: Draft) {
   const { t, recipe } = draft;
@@ -406,6 +432,7 @@ export function interpret(
   applyProjection(draft);
   applyLook(draft);
   applyExtras(draft);
+  applySkin(draft);
 
   if (!draft.understood)
     draft.notes.push(

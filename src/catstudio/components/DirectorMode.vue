@@ -243,12 +243,13 @@ async function submit() {
     source.value = 'ia';
     comment.value = answer.comment;
     text.value = '';
-    // eixos e isolamento a IA pode não conhecer: o texto decide
+    // eixos, isolamento e pele a IA pode não conhecer: o texto decide
     const local = interpret(request, answer.recipe, lateralSign()).recipe;
     adopt({
       ...answer.recipe,
       alinhamento: local.alinhamento,
       isolar: local.isolar,
+      retirar: local.retirar,
     });
     return;
   }
@@ -398,7 +399,7 @@ function savePng() {
           </div>
           <div v-else class="text-caption mt-3">
             Para ajustar, escreva: “2 cm mais lateral”, “MIP de 20 mm”, “janela
-            de pulmão”, “fundo branco”, “só o tórax”, “em 3D”.
+            de pulmão”, “fundo branco”, “só o tórax”, “em 3D”, “sem a pele”.
           </div>
           <div
             v-if="understood"

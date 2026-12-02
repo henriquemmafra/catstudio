@@ -227,6 +227,26 @@ vistas em fantoma: os pontos provavelmente pedem ajuste no exame real.
   "mostra tudo" volta. A região do pulmão é a do ar interno, então vasos
   grandes do hilo e lesões coladas na parede podem ficar de fora.
 
+### Diretor de arte: "remova a pele"
+
+Na reconstrução 3D do diretor, "remova a pele", "sem a pele", "tira a
+gordura" (e parecidos) escondem a pele e a gordura subcutânea: ficam à vista
+os músculos da parede e, onde não há músculo por cima, as costelas. "Com a
+pele" desfaz. Se a imagem era um corte comum, o pedido já a transforma em 3D.
+
+Como é feito (`src/catstudio/director/skin.ts`, sem IA e sem nuvem): a pele
+tem a mesma densidade das outras partes moles, então é achada pela posição:
+os ~3 mm de fora do corpo. A gordura subcutânea é a gordura (−250 a −20 UH)
+ligada a essa casca, seguida por até 70 mm de caminho, para não entrar pelos
+planos de gordura até o mediastino. A máscara é grosseira (a mesma grade dos
+pulmões); a borda é acertada na resolução do exame pela densidade de cada
+ponto: gordura encostada na região retirada sai, músculo e osso ficam.
+"Editar no 3D" leva o mesmo resultado para a vista 3D.
+
+Limites: a mesa do tomógrafo não é pele (use "remover a mesa" na vista 3D);
+em paciente com mais de ~7 cm de gordura subcutânea sobra a parte mais funda;
+a gordura da axila sai junto, porque é contínua com a subcutânea.
+
 ### Diretor de arte → "Editar no 3D"
 
 O botão **Editar no 3D** leva a imagem montada pelo diretor para a vista 3D

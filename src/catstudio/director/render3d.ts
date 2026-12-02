@@ -109,6 +109,8 @@ export interface Scene3DOptions {
   background: readonly [number, number, number];
   /** quanto de cada ponto aparece, 0–1 (pulmões isolados) */
   weight?: (x: number, y: number, z: number) => number;
+  /** acerta esse peso pela densidade do ponto (pele: a borda segue a gordura) */
+  refine?: (share: number, hu: number) => number;
 }
 
 /** Abaixo deste gradiente (UH/mm) o tecido é homogêneo: sem relevo. */
@@ -138,7 +140,7 @@ export function scene3D(
   const [lx, ly, lz] = raw.map((c) => c / norm);
   const faceLight = -(dx * lx + dy * ly + dz * lz);
   const tf = new Float32Array(4);
-  const { style, background, weight } = options;
+  const { style, background, weight, refine } = options;
 
   /** Iluminação (0–1) no ponto: face do corte chapada, relevo pelo gradiente. */
   function lightAt(x: number, y: number, z: number, hu: number) {
@@ -167,7 +169,7 @@ export function scene3D(
       if (share < 0.02) continue;
       const hu = sample(vol, x, y, z);
       transfer(style, hu, tf);
-      tf[3] *= share;
+      tf[3] *= refine ? refine(share, hu) : share;
       if (tf[3] > 0.0005) {
         const opacity = 1 - Math.exp(-tf[3] * step);
         // a face do corte (primeira amostra) é chapada; o resto tem relevo

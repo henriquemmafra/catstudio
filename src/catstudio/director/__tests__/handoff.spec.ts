@@ -6,6 +6,14 @@ import { findLandmarks } from '../landmarks';
 import { interpret } from '../interpret';
 import { axialPhantom } from './phantom';
 
+/** Máscara de um voxel só, na origem. */
+const oneVoxelMask = () => ({
+  n: [1, 1, 1] as [number, number, number],
+  min: [0, 0, 0] as [number, number, number],
+  step: 1,
+  mask: new Uint8Array([1]),
+});
+
 describe('editar no 3D', () => {
   const vol = axialPhantom(6);
   const lm = findLandmarks(vol);
@@ -48,17 +56,32 @@ describe('editar no 3D', () => {
 
   it('só os pulmões: sem caixa, com a região e a paleta dos pulmões', () => {
     const recipe = interpret('só os pulmões em 3d', null).recipe;
-    const lungs = {
-      n: [1, 1, 1] as [number, number, number],
-      min: [0, 0, 0] as [number, number, number],
-      step: 1,
-      mask: new Uint8Array([1]),
-    };
+    const lungs = oneVoxelMask();
     const sent = buildHandoff('x', recipe, { lm, roll: straight, lungs });
     expect(sent.crop).toBeNull();
     expect(sent.keepOnly!(0, 0, 0)).toBe(true);
     expect(sent.keepOnly!(50, 0, 0)).toBe(false);
     expect(paletteFor(recipe)).toBe('diretor-pulmao');
+  });
+
+  it('sem a pele: a vista 3D fica com o que está fora da máscara, e a caixa de corte continua', () => {
+    const recipe = interpret('coronal no centro em 3d sem a pele', null).recipe;
+    const skin = oneVoxelMask();
+    const sent = buildHandoff('x', recipe, {
+      lm,
+      roll: straight,
+      lungs: null,
+      skin,
+    });
+    expect(sent.crop).not.toBeNull();
+    expect(sent.keepOnly!(0, 0, 0)).toBe(false); // pele: sai
+    expect(sent.keepOnly!(50, 0, 0)).toBe(true);
+    // com a pele, nada é escondido
+    const plain = interpret('coronal no centro em 3d', null).recipe;
+    expect(
+      buildHandoff('x', plain, { lm, roll: straight, lungs: null, skin })
+        .keepOnly
+    ).toBeNull();
   });
 
   it('corte 2D: mantém do plano até o fim do corpo', () => {

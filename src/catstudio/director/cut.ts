@@ -5,6 +5,11 @@
  */
 import type { Landmarks } from '@/src/catstudio/director/landmarks';
 import {
+  findSkinMask,
+  keptWithoutSkin,
+  type SkinMask,
+} from '@/src/catstudio/director/skin';
+import {
   NORMAL_AXIS,
   WINDOWS,
   cutPosition,
@@ -15,6 +20,7 @@ import {
   styleForWindow,
   viewDirection,
   type Scene3D,
+  type Scene3DOptions,
 } from '@/src/catstudio/director/render3d';
 import {
   findLungMask,
@@ -198,6 +204,17 @@ export function lungMaskOf(vol: WorldVolume): LungMask {
   return mask;
 }
 
+const skinMasks = new WeakMap<WorldVolume, SkinMask>();
+
+/** Pele e gordura subcutânea do volume (calculada uma vez por volume). */
+export function skinMaskOf(vol: WorldVolume): SkinMask {
+  const known = skinMasks.get(vol);
+  if (known) return known;
+  const mask = findSkinMask(vol);
+  skinMasks.set(vol, mask);
+  return mask;
+}
+
 /**
  * Pulmões isolados: em vez de recortar no plano, olha o órgão inteiro de
  * fora. O plano vai para a borda do corpo do lado do observador e a
@@ -210,6 +227,21 @@ function wholeBodyFrame(frame: Frame, lm: Landmarks, recipe: Recipe) {
   const origin = [...frame.origin] as Vec3;
   origin[axis] = near;
   return { origin, depth: lm.body[1][axis] - lm.body[0][axis] + 2 * MARGIN };
+}
+
+/** Quanto de cada ponto o 3D mostra: só os pulmões, ou tudo menos a pele. */
+function visibility(
+  vol: WorldVolume,
+  recipe: Recipe,
+  lungs: LungMask | null
+): Pick<Scene3DOptions, 'weight' | 'refine'> {
+  if (lungs) return { weight: (x, y, z) => lungWeight(lungs, x, y, z) };
+  if (recipe.retirar !== 'pele') return {};
+  const skin = skinMaskOf(vol);
+  return {
+    weight: (x, y, z) => 1 - lungWeight(skin, x, y, z),
+    refine: keptWithoutSkin,
+  };
 }
 
 export function newJob(
@@ -236,9 +268,7 @@ export function newJob(
       style: whole ? 'pulmao' : styleForWindow(recipe.janela),
       depth: whole ? frame.depth! : recipe.espessura,
       background: hexToRgb(recipe.fundo),
-      weight: lungs
-        ? (x: number, y: number, z: number) => lungWeight(lungs, x, y, z)
-        : undefined,
+      ...visibility(vol, recipe, lungs),
     });
     image.rgba = scene.rgba;
     job.paint = scene.paint;

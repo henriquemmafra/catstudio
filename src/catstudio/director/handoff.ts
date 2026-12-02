@@ -10,7 +10,7 @@
 import { reactive } from 'vue';
 import type { Matrix } from '@/src/catstudio/cropRotation';
 import { rotationAbout } from '@/src/catstudio/cropRotation';
-import { frameOf, lungMaskOf } from './cut';
+import { frameOf, lungMaskOf, skinMaskOf } from './cut';
 import { useViewStore } from '@/src/store/views';
 import type { Landmarks, LungMask } from './landmarks';
 import { inLungs } from './landmarks';
@@ -86,7 +86,12 @@ const AXIS_NAME = ['Sagittal', 'Coronal', 'Axial'] as const;
 export function buildHandoff(
   imageID: string,
   recipe: Recipe,
-  space: { lm: Landmarks; roll: Roll; lungs: LungMask | null }
+  space: {
+    lm: Landmarks;
+    roll: Roll;
+    lungs: LungMask | null;
+    skin?: LungMask | null;
+  }
 ): Handoff {
   const { lm, roll } = space;
   // giro só existe quando a receita está nos eixos do paciente
@@ -118,6 +123,9 @@ export function buildHandoff(
       : null,
   };
   const lungs = whole ? space.lungs : null;
+  // pulmões isolados: fica o que está na máscara; sem a pele: o que está fora dela
+  const region =
+    lungs ?? (recipe.retirar === 'pele' ? space.skin : null) ?? null;
   return {
     imageID,
     camera: {
@@ -128,10 +136,10 @@ export function buildHandoff(
     crop: whole ? null : crop,
     palette: paletteFor(recipe),
     background: recipe.fundo,
-    keepOnly: lungs
+    keepOnly: region
       ? (x, y, z) => {
           const p = toPatient([x, y, z]);
-          return inLungs(lungs, p[0], p[1], p[2]);
+          return inLungs(region, p[0], p[1], p[2]) === !!lungs;
         }
       : null,
   };
@@ -155,6 +163,7 @@ export function handOff(
       lm: space.lm,
       roll: space.roll,
       lungs: recipe.isolar === 'pulmoes' ? lungMaskOf(space.vol) : null,
+      skin: recipe.retirar === 'pele' ? skinMaskOf(space.vol) : null,
     })
   );
   return null;
