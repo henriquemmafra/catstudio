@@ -227,6 +227,19 @@ vistas em fantoma: os pontos provavelmente pedem ajuste no exame real.
   "mostra tudo" volta. A região do pulmão é a do ar interno, então vasos
   grandes do hilo e lesões coladas na parede podem ficar de fora.
 
+### O que está escondido não aparece em janela nenhuma
+
+Camadas desligadas ("Fora do corpo", "Pele"…), mesa tirada e tudo o que a
+escultura apaga eram gravados no volume do 3D como ar. Numa janela em que o
+ar aparece (MIP ou pulmão com a janela aberta pelos dois botões), o escondido
+aparecia junto: o exame virava um cubo cinza e "Fora do corpo" não tirava
+nada. Agora o escondido vale um número bem abaixo de tudo o que existe no
+exame (6000 UH abaixo do mínimo) e a vista 3D usa uma cópia da curva de
+opacidade que é zero abaixo do mínimo do exame; do mínimo para cima a curva é
+a mesma (`hiddenFillFor` e `guardOpacity` em
+`src/catstudio/sculpt/useSculptedImage.ts`). Exame sem valores negativos
+(não é TC) continua como antes.
+
 ### Diretor de arte: "remova a pele"
 
 Na reconstrução 3D do diretor, "remova a pele", "sem a pele", "tira a

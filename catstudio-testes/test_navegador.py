@@ -1927,3 +1927,46 @@ def test_visual_do_diretor_com_um_clique_no_3d(session):
     assert np.abs(antes - depois).mean() > 1
     assert depois.std() > 2
     assert not session.errors, session.errors
+
+
+def test_fora_do_corpo_some_mesmo_com_o_ar_visivel(session):
+    """Com a janela do 3D aberta até o ar aparecer, o exame vira um bloco
+    cinza. Desligar a camada "Fora do corpo" tem de tirar esse bloco: o que
+    está escondido não pode aparecer em janela nenhuma."""
+    page = session.page
+    session.open_files(files_of("ax_main"))
+    page.wait_for_timeout(5000)
+    view = page.get_by_test_id("vtk-view vtk-volume-view").first
+    caixa = view.bounding_box()
+    cx, cy = caixa["x"] + caixa["width"] / 2, caixa["y"] + caixa["height"] / 2
+
+    def claro():
+        return _rgb_3d(page, view).sum(axis=2) > 90
+
+    normal = claro()
+    for _ in range(2):  # dois botões, para cima: a curva de opacidade desce até o ar
+        page.mouse.move(cx, cy + 150)
+        page.mouse.down(button="left")
+        page.mouse.down(button="right")
+        page.mouse.move(cx, cy - 150, steps=8)
+        page.mouse.up(button="right")
+        page.mouse.up(button="left")
+        page.wait_for_timeout(600)
+    # o painel das camadas cobre parte da vista: abre antes de fotografar
+    page.get_by_test_id("layer-pill").click()
+    page.wait_for_function(
+        "() => document.querySelector('[data-testid=layer-fora]')", timeout=60000)
+    bloco = claro()
+    assert bloco.sum() > 1.5 * normal.sum(), (int(normal.sum()), int(bloco.sum()))
+    page.get_by_test_id("layer-fora").click()
+    so_corpo = claro()
+    # o ar em volta do corpo (no fantoma, as faixas ao lado dele) apaga; antes
+    # da correção não apagava nada, porque o escondido era desenhado como ar
+    sumiu = bloco & ~so_corpo
+    assert sumiu.sum() > 0.015 * bloco.sum(), (int(bloco.sum()), int(sumiu.sum()))
+    assert so_corpo.sum() > 0.8 * bloco.sum()   # o corpo continua lá
+    page.get_by_test_id("layer-fora").click()
+    page.wait_for_timeout(4000)
+    voltou = claro()
+    assert (voltou & sumiu).sum() > 0.9 * sumiu.sum(), (int(sumiu.sum()), int((voltou & sumiu).sum()))
+    assert not session.errors, session.errors

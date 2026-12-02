@@ -55,7 +55,7 @@ import {
   highlightViews,
   sculptVersions,
 } from '@/src/catstudio/sculpt/state';
-import { focusOf } from '@/src/catstudio/sculpt/useSculptedImage';
+import { focusOf, guardOpacity } from '@/src/catstudio/sculpt/useSculptedImage';
 import { opacityPerMm } from '@/src/catstudio/paletteStore';
 import type vtkVolumeProperty from '@kitware/vtk.js/Rendering/Core/VolumeProperty';
 import type vtkRenderer from '@kitware/vtk.js/Rendering/Core/Renderer';
@@ -108,7 +108,14 @@ const baseImage = computed(() =>
   isReduced(factors.value) ? reducedImage.value : imageData.value
 );
 // CatStudio: a escultura troca os voxels escondidos por ar numa cópia
-const renderImage = useSculptedImage(imageID, baseImage);
+const { image: renderImage, fill: hiddenFill } = useSculptedImage(
+  imageID,
+  baseImage
+);
+
+// a faixa de valores para o sombreamento é a do exame: o número gravado nos
+// voxels escondidos não conta
+const shadingImage = computed(() => baseImage.value ?? renderImage.value);
 
 // setup base image
 const rep = useVolumeRepresentation(view, renderImage);
@@ -152,6 +159,22 @@ onScopeDispose(() => {
   cfun.delete();
   ofun.delete();
 });
+// CatStudio: com algo escondido, a vista usa uma cópia da curva de opacidade
+// que zera tudo abaixo do mínimo do exame — é lá que os escondidos estão.
+// Assim eles somem em qualquer janela, inclusive nas que mostram o ar.
+const guardedOfun = vtkPiecewiseFunction.newInstance();
+onScopeDispose(() => guardedOfun.delete());
+const opacityInUse = () => (hiddenFill.value ? guardedOfun : ofun);
+function syncOpacityGuard() {
+  if (hiddenFill.value) guardOpacity(ofun, guardedOfun, hiddenFill.value);
+  if (rep.property.getScalarOpacity(0) !== opacityInUse())
+    rep.property.setScalarOpacity(0, opacityInUse());
+}
+onVTKEvent(ofun, 'onModified', syncOpacityGuard);
+watch(hiddenFill, () => {
+  syncOpacityGuard();
+  view.requestRender();
+});
 rep.property.setRGBTransferFunction(0, cfun);
 rep.property.setScalarOpacity(0, ofun);
 rep.property.setShade(true);
@@ -160,7 +183,7 @@ rep.property.setAmbient(DEFAULT_AMBIENT);
 rep.property.setDiffuse(DEFAULT_DIFFUSE);
 rep.property.setSpecular(DEFAULT_SPECULAR);
 
-[cfun, ofun].forEach((obj: vtkObject) => {
+[cfun, ofun, guardedOfun].forEach((obj: vtkObject) => {
   onVTKEvent(obj, 'onModified', view.requestRender);
 });
 
@@ -234,7 +257,7 @@ watchEffect(() => {
   for (let comp = 0; comp < dataArray.getNumberOfComponents(); comp++) {
     setCinematicVolumeShading({
       enabled,
-      image: img,
+      image: shadingImage.value as vtkImageData,
       ambient,
       diffuse,
       specular,
@@ -311,7 +334,7 @@ function useFocus(id: string) {
     return;
   }
   property.setRGBTransferFunction(1, cfun);
-  property.setScalarOpacity(1, ofun);
+  property.setScalarOpacity(1, opacityInUse());
   property.setComponentWeight(0, 1);
   property.setComponentWeight(1, boneViews[id]?.opacity || 0);
 }
@@ -344,6 +367,7 @@ useRenderGuard(view, {
     ...rep.actor.getProperties(),
     cfun,
     ofun,
+    guardedOfun,
     view.renderer,
     view.renderer.getActiveCamera(),
     ...view.renderer.getLights(),

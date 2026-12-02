@@ -2,7 +2,8 @@
  * CatStudio — escultura do 3D: o volume que a vista desenha.
  *
  * Sem edição, é o próprio volume. Com edição, é uma cópia em que os voxels
- * escondidos valem o mínimo do exame (ar). O exame original e as vistas 2D
+ * escondidos valem um número abaixo de tudo o que há no exame (ver
+ * hiddenFillFor), que a vista desenha transparente em qualquer janela. O exame original e as vistas 2D
  * nunca são tocados.
  */
 import { type Ref, reactive, shallowRef, watch, onScopeDispose } from 'vue';
@@ -60,6 +61,43 @@ export function applySplit(
     target[2 * i] = gone || isBone ? air : source[i];
     target[2 * i + 1] = !gone && isBone ? source[i] : air;
   }
+}
+
+/**
+ * O valor dos voxels escondidos. Antes era o mínimo do exame (ar); mas numa
+ * janela em que o ar aparece (MIP com a janela aberta, pulmão), o escondido
+ * aparecia junto, como um cubo cinza. Agora é um valor bem abaixo de tudo o
+ * que existe no exame, e a vista deixa transparente o que está abaixo de
+ * `floor` (ver guardOpacity). Quanto mais longe do mínimo, mais fina a borda
+ * em que a interpolação passa por valores de ar.
+ */
+export interface HiddenFill {
+  /** valor gravado nos voxels escondidos */
+  value: number;
+  /** abaixo disto, nada do exame existe: opacidade zero */
+  floor: number;
+}
+
+/** Distância (UH) entre o mínimo do exame e o valor do escondido. */
+export const HIDDEN_GAP = 6000;
+
+const lowestOf = (data: ArrayLike<number>) => {
+  if (data instanceof Int16Array) return -32768;
+  if (data instanceof Int8Array) return -128;
+  if (data instanceof Int32Array) return -2147483648;
+  if (data instanceof Float32Array || data instanceof Float64Array)
+    return -Infinity;
+  return 0; // sem sinal: não há valor abaixo do mínimo
+};
+
+/** null quando o tipo do exame não tem espaço abaixo do mínimo (fica o ar). */
+export function hiddenFillFor(
+  data: ArrayLike<number>,
+  min: number
+): HiddenFill | null {
+  const value = Math.max(lowestOf(data), min - HIDDEN_GAP);
+  if (min - value < 200) return null;
+  return { value, floor: min - 1 };
 }
 
 /** Um componente só: escondidos (e o osso, se `bone` vier) viram ar. */
@@ -144,6 +182,8 @@ export function useSculptedImage(
   base: Ref<Maybe<vtkImageData>>
 ) {
   const output = shallowRef<Maybe<vtkImageData>>(null);
+  /** como os escondidos foram gravados no volume desenhado (null = não há) */
+  const fillOf = shallowRef<HiddenFill | null>(null);
   let copy: vtkImageData | null = null;
   let copyOf: vtkImageData | null = null;
   let smooth: vtkImageData | null = null;
@@ -186,6 +226,7 @@ export function useSculptedImage(
     if (!image || !plan) {
       copy = null;
       copyOf = null;
+      fillOf.value = null;
       output.value = image ?? null;
       return;
     }
@@ -194,12 +235,15 @@ export function useSculptedImage(
     const source = image.getPointData().getScalars();
     const target = result.getPointData().getScalars();
     const fill = split ? applySplit : applyHidden;
+    const min = source.getRange()[0];
+    const hiddenFill = hiddenFillFor(source.getData(), min);
     fill(
       source.getData(),
       plan.layers,
       target.getData() as TypedArray,
-      source.getRange()[0]
+      hiddenFill?.value ?? min
     );
+    fillOf.value = hiddenFill;
     target.modified();
     result.modified();
     output.value = result;
@@ -226,5 +270,42 @@ export function useSculptedImage(
     smoothOf = null;
   });
 
-  return output;
+  return { image: output, fill: fillOf };
+}
+
+interface OpacityCurve {
+  getSize(): number;
+  getNodeValue(index: number, out: number[]): number;
+  getValue(x: number): number;
+}
+interface OpacityTarget {
+  removeAllPoints(): void;
+  addPointLong(
+    x: number,
+    y: number,
+    midpoint: number,
+    sharpness: number
+  ): number;
+}
+
+/**
+ * Copia a curva de opacidade para `target`, com tudo o que está abaixo de
+ * `fill.floor` transparente. Do mínimo do exame para cima a curva é a mesma.
+ */
+export function guardOpacity(
+  source: OpacityCurve,
+  target: OpacityTarget,
+  fill: HiddenFill
+) {
+  const start = fill.floor + 0.5;
+  target.removeAllPoints();
+  target.addPointLong(fill.value, 0, 0.5, 0);
+  target.addPointLong(fill.floor, 0, 0.5, 0);
+  target.addPointLong(start, source.getValue(start), 0.5, 0);
+  const node = [0, 0, 0.5, 0];
+  for (let i = 0; i < source.getSize(); i++) {
+    source.getNodeValue(i, node);
+    if (node[0] > start)
+      target.addPointLong(node[0], node[1], node[2], node[3]);
+  }
 }
