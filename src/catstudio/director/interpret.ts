@@ -10,11 +10,20 @@ import {
   DEFAULT_THICKNESS,
   THICKNESS_LIMITS,
   defaultRecipe,
+  settle,
   type PlaneName,
   type Recipe,
   type Reference,
   type WindowName,
 } from '@/src/catstudio/director/recipe';
+import { normalize, type Draft } from '@/src/catstudio/director/draft';
+import {
+  apply3d,
+  leftoverWords,
+  withoutRemovals,
+} from '@/src/catstudio/director/interpret3d';
+
+export { normalize, leftoverWords };
 
 export interface Interpretation {
   recipe: Recipe;
@@ -22,16 +31,13 @@ export interface Interpretation {
   understood: boolean;
   /** avisos para o usuário (lado presumido, direção que não se aplica…) */
   notes: string[];
-}
-
-/** minúsculas, sem acentos, espaços simples */
-export function normalize(text: string) {
-  return text
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  /** palavras do pedido que nenhuma regra usou */
+  leftover: string[];
+  /**
+   * O que as regras de 3D (tecidos, observador, luz, aproximação) decidiram.
+   * Quando a IA responde, estes campos vêm daqui: ela pode não conhecê-los.
+   */
+  forced: Partial<Recipe>;
 }
 
 const PLANE_WORDS: Array<[RegExp, PlaneName]> = [
@@ -237,17 +243,11 @@ const BACKGROUNDS: Record<string, string> = {
   branco: '#ffffff',
   preto: '#000000',
   cinza: '#5a5f66',
+  azul: '#0b1f3a',
+  verde: '#0f2a1d',
+  bege: '#e9dfcf',
+  vinho: '#2a0d14',
 };
-
-/** O pedido em andamento: texto normalizado, receita e o que já se entendeu. */
-interface Draft {
-  t: string;
-  recipe: Recipe;
-  /** o pedido começa uma imagem nova (não é ajuste da atual) */
-  fresh: boolean;
-  understood: boolean;
-  notes: string[];
-}
 
 /** Plano do pedido: o dito; senão o da referência, se ela não couber no atual. */
 function resolvePlane(
@@ -335,66 +335,37 @@ function applyProjection(draft: Draft) {
 
 function applyLook(draft: Draft) {
   const { t, recipe } = draft;
-  const window = explicitWindow(t) ?? (draft.fresh ? hintedWindow(t) : null);
+  const window =
+    explicitWindow(t) ??
+    (draft.fresh ? hintedWindow(withoutRemovals(t)) : null);
   const field = findField(t);
-  const background = t.match(/fundo\s+(branco|preto|cinza)/);
+  const background = t.match(
+    /fundo\s+(?:de\s+cor\s+|na\s+cor\s+|em\s+)?(branco|preto|cinza|azul|verde|bege|vinho)/
+  );
   if (window) recipe.janela = window;
   if (field) recipe.campo = field;
   if (background) recipe.fundo = BACKGROUNDS[background[1]];
   if (window || field || background) draft.understood = true;
 }
 
+/** Eixos do paciente ou do aparelho. */
+function applyAlignment(draft: Draft) {
+  const { t, recipe } = draft;
+  if (TO_SCANNER.test(t)) recipe.alinhamento = 'aparelho';
+  else if (TO_PATIENT.test(t)) recipe.alinhamento = 'paciente';
+  if (TO_SCANNER.test(t) || TO_PATIENT.test(t)) draft.understood = true;
+}
+
 const TO_PATIENT =
   /ajustad|alinhad|endireit|corrigid|corrigir|anatomic|retificad|do paciente|ao paciente|\breto\b/;
 const TO_SCANNER =
   /do aparelho|do tomografo|da maquina|sem ajust|nao ajust|sem corrig|sem alinh|original/;
-const ONLY_LUNGS =
-  /(?:\bso|apenas|somente|isol\w*)\s+(?:o\s+|os\s+)?pulm|pulmo(?:es|ao) isolad|arvore (?:bronquica|vascular)/;
-const SHOW_ALL =
-  /corpo (todo|inteiro)|mostra(r)? tudo|tira(r)? (o )?isolamento|sem isolar/;
-
-const SKIN =
-  '(?:a\\s+|o\\s+)?(?:pele|gordura|tecido subcutane\\w*|subcutane\\w*)';
-const NO_SKIN = new RegExp(
-  `\\b(?:remov\\w*|retir\\w*|tir(?:a|e|ar|ando)|sem|escond\\w*|ocult\\w*|apag\\w*)\\s+${SKIN}|descasc`
-);
-const WITH_SKIN = new RegExp(
-  `\\b(?:com|volt\\w*|mostr\\w*|recoloc\\w*|devolv\\w*|repo\\w*|ponh\\w*|coloc\\w*)\\s+(?:de volta\\s+)?${SKIN}`
-);
-
-/** Pele e gordura subcutânea fora (ou de volta) na reconstrução 3D. */
-function applySkin(draft: Draft) {
-  const { t, recipe } = draft;
-  if (NO_SKIN.test(t)) {
-    recipe.retirar = 'pele';
-    if (recipe.projecao !== '3d') {
-      recipe.espessura = DEFAULT_DEPTH;
-      recipe.projecao = '3d';
-    }
-    draft.understood = true;
-  } else if (WITH_SKIN.test(t)) {
-    recipe.retirar = 'nada';
-    draft.understood = true;
-  } else if (SHOW_ALL.test(t)) recipe.retirar = 'nada';
-  if (recipe.projecao !== '3d') recipe.retirar = 'nada';
-}
-
-/** Eixos do paciente ou do aparelho; pulmões isolados no 3D. */
-function applyExtras(draft: Draft) {
-  const { t, recipe } = draft;
-  if (TO_SCANNER.test(t)) recipe.alinhamento = 'aparelho';
-  else if (TO_PATIENT.test(t)) recipe.alinhamento = 'paciente';
-  if (ONLY_LUNGS.test(t)) {
-    recipe.isolar = 'pulmoes';
-    if (recipe.projecao !== '3d') {
-      recipe.espessura = DEFAULT_DEPTH;
-      recipe.projecao = '3d';
-    }
-    recipe.janela = 'pulmao';
-  } else if (SHOW_ALL.test(t) || recipe.projecao !== '3d')
-    recipe.isolar = 'nada';
-  if (TO_SCANNER.test(t) || TO_PATIENT.test(t) || ONLY_LUNGS.test(t))
-    draft.understood = true;
+/** Aviso sobre o que não foi entendido, ou sobre a parte que sobrou. */
+function leftoverNote(understood: boolean, leftover: string[]): string | null {
+  const words = leftover.map((word) => `"${word}"`).join(', ');
+  if (!understood)
+    return `Não entendi o pedido${words ? ` (não conheço: ${words})` : ''}. Diga o plano e onde cortar, por exemplo: "sagital na linha hemiclavicular esquerda, janela de partes moles", ou peça um 3D: "só o coração, visto de trás".`;
+  return words ? `Não usei esta parte do pedido: ${words}.` : null;
 }
 
 /**
@@ -425,23 +396,24 @@ export function interpret(
       : { ...current },
     understood: stated,
     notes: [],
+    forced: {},
   };
 
   applyReference(draft, ref);
   applyShift(draft, lateralSign);
   applyProjection(draft);
   applyLook(draft);
-  applyExtras(draft);
-  applySkin(draft);
-
-  if (!draft.understood)
-    draft.notes.push(
-      'Não entendi o pedido. Diga o plano e onde cortar, por exemplo: "sagital na linha hemiclavicular esquerda, janela de partes moles".'
-    );
+  applyAlignment(draft);
+  apply3d(draft);
+  const leftover = leftoverWords(text);
+  const unused = leftoverNote(draft.understood, leftover);
+  if (unused) draft.notes.push(unused);
   return {
-    recipe: draft.recipe,
+    recipe: settle(draft.recipe),
     understood: draft.understood,
     notes: draft.notes,
+    leftover,
+    forced: draft.forced,
   };
 }
 

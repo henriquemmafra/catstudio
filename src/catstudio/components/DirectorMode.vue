@@ -37,24 +37,25 @@ import {
   type Space,
 } from '@/src/catstudio/director/useStrip';
 import { useStripNavigation } from '@/src/catstudio/director/useStripNavigation';
-import { interpret, lateralSignOf } from '@/src/catstudio/director/interpret';
+import {
+  interpret,
+  lateralSignOf,
+  normalize,
+} from '@/src/catstudio/director/interpret';
+import { useDirectorLog } from '@/src/catstudio/director/useDirectorLog';
+import DirectorLog from '@/src/catstudio/components/DirectorLog.vue';
 import { findLandmarks } from '@/src/catstudio/director/landmarks';
-import { directorMode } from '@/src/catstudio/director/mode';
+import { EXAMPLES, directorMode } from '@/src/catstudio/director/mode';
 import {
   NORMAL_AXIS,
   cutPosition,
   describeRecipe,
   isEstimated,
+  settle,
   type Recipe,
 } from '@/src/catstudio/director/recipe';
 import { volumeFromImage, type Vec3 } from '@/src/catstudio/director/volume';
 
-const EXAMPLES = [
-  'Sagital na linha hemiclavicular esquerda, partes moles',
-  'Coronal na linha axilar média, MIP de 20 mm, janela de pulmão',
-  'Axial no ápice pulmonar, janela de pulmão',
-  'Sagital na linha média, em 3D',
-];
 const LOCATOR_SIDE = 240;
 
 const imageCache = useImageCacheStore();
@@ -65,6 +66,11 @@ const busy = ref('');
 const notes = ref<string[]>([]);
 const source = ref<'ia' | 'local' | ''>('');
 const comment = ref('');
+/** Pedidos que o diretor não entendeu, guardados neste navegador. */
+const journal = useDirectorLog((target) => describeOf(target));
+const { remember } = journal;
+/** O último pedido atendido, para o botão "Não era isso". */
+const lastRequest = ref<{ text: string; via: 'ia' | 'local' } | null>(null);
 const recipe = shallowRef<Recipe | null>(null);
 const history = shallowRef<Recipe[]>([]);
 /** O exame endireitado (eixos do paciente) e como veio do aparelho. */
@@ -223,12 +229,22 @@ function lateralSign() {
   return lateralSignOf(cutPosition(recipe.value, lm), lm.midlineX);
 }
 
+/** "desfaz" e "volta" escritos na caixa fazem o mesmo que o botão. */
+const UNDO_WORDS =
+  /^(desfa\w+|volta(r)?( atras| um passo)?|ctrl ?\+? ?z)( isso| o ultimo)?$/;
+
 async function submit() {
   const request = text.value.trim();
   const lm = landmarks.value;
   if (!request || !lm || busy.value) return;
+  if (UNDO_WORDS.test(normalize(request)) && history.value.length) {
+    text.value = '';
+    undo();
+    return;
+  }
   notes.value = [...lm.notes];
   comment.value = '';
+  journal.copied.value = '';
   const answer = await askAi(request, lm, {
     claude: claude.value,
     cloud: cloud.value,
@@ -243,22 +259,47 @@ async function submit() {
     source.value = 'ia';
     comment.value = answer.comment;
     text.value = '';
-    // eixos, isolamento e pele a IA pode não conhecer: o texto decide
-    const local = interpret(request, answer.recipe, lateralSign()).recipe;
-    adopt({
+    // eixos e tudo o que é do 3D (tecidos, observador, luz, aproximação) a
+    // IA pode não conhecer: o texto decide
+    const local = interpret(request, answer.recipe, lateralSign());
+    const next = settle({
       ...answer.recipe,
-      alinhamento: local.alinhamento,
-      isolar: local.isolar,
-      retirar: local.retirar,
+      alinhamento: local.recipe.alinhamento,
+      ...local.forced,
     });
+    lastRequest.value = { text: request, via: 'ia' };
+    adopt(next);
     return;
   }
   const local = interpret(request, recipe.value, lateralSign());
   notes.value.push(...local.notes);
-  if (!local.understood) return;
+  if (!local.understood) {
+    remember(
+      { motivo: 'nao-entendeu', pedido: request, via: 'local' },
+      { recipe: null, leftover: local.leftover }
+    );
+    return;
+  }
+  if (local.leftover.length)
+    remember({ motivo: 'sobrou', pedido: request, via: 'local' }, local);
   source.value = 'local';
   text.value = '';
+  lastRequest.value = { text: request, via: 'local' };
   adopt(local.recipe);
+}
+
+/** A imagem saiu, mas não era o pedido: vai para o registro. */
+function notThat() {
+  const last = lastRequest.value;
+  if (!last) return;
+  remember(
+    { motivo: 'nao-era-isso', pedido: last.text, via: last.via },
+    { recipe: recipe.value, leftover: [] }
+  );
+  lastRequest.value = null;
+  notes.value.push(
+    'Anotei no registro. Tente dizer de outro jeito, ou desfaça.'
+  );
 }
 
 function useExample(example: string) {
@@ -399,7 +440,10 @@ function savePng() {
           </div>
           <div v-else class="text-caption mt-3">
             Para ajustar, escreva: “2 cm mais lateral”, “MIP de 20 mm”, “janela
-            de pulmão”, “fundo branco”, “só o tórax”, “em 3D”, “sem a pele”.
+            de pulmão”, “fundo branco”, “só o tórax”, “em 3D”, “sem a pele”,
+            “sem os ossos”, “só o coração”, “visto de trás”, “gira 30 graus para
+            a esquerda”, “inclina para cima”, “aproxima”, “luz de cima”, “mais
+            claro”, “desfaz”.
           </div>
           <div
             v-if="understood"
@@ -409,6 +453,15 @@ function savePng() {
             <strong>{{ source === 'ia' ? 'IA' : 'Entendi' }}:</strong>
             {{ understood }}
             <div v-if="comment" class="mt-1">{{ comment }}</div>
+            <v-btn
+              v-if="lastRequest"
+              variant="text"
+              size="small"
+              class="text-none mt-1 px-1"
+              data-testid="director-not-that"
+              @click="notThat"
+              >Não era isso</v-btn
+            >
             <div v-if="estimated" class="mt-1 director-warn">
               A linha é estimada pela largura do tórax, não medida na clavícula.
               Confira no localizador e corrija clicando nele.
@@ -422,6 +475,7 @@ function savePng() {
           >
             {{ note }}
           </div>
+          <DirectorLog :journal="journal" />
           <template v-if="recipe">
             <div class="text-caption mt-4 mb-1">
               Localizador (clique para o corte passar por ali)

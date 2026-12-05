@@ -111,6 +111,43 @@ export interface Scene3DOptions {
   weight?: (x: number, y: number, z: number) => number;
   /** acerta esse peso pela densidade do ponto (pele: a borda segue a gordura) */
   refine?: (share: number, hu: number) => number;
+  /** para onde os raios vão (padrão: perpendicular à imagem) */
+  ray?: Vec3;
+  /**
+   * Fatia visível do corpo: do plano `point` (normal `normal`, para dentro
+   * do corpo) até `depth` mm adiante. Com isto os raios podem vir de
+   * qualquer lado (observador girado) e o corte continua no lugar.
+   */
+  clip?: { point: Vec3; normal: Vec3; depth: number };
+  /** caixa fora da qual não há nada para ver: [mínimo, máximo] */
+  box?: readonly [Vec3, Vec3];
+  /** de onde vem a luz: [do observador, do alto, da esquerda] da imagem */
+  light?: readonly [number, number, number];
+  /** brilho, 1 = padrão */
+  brightness?: number;
+}
+
+export const DEFAULT_LIGHT = [0.72, 0.5, 0.32] as const;
+
+/** Trecho [t0, t1] do raio p + t·d dentro da caixa; t1 < t0 = não cruza. */
+export function rayInBox(
+  p: readonly number[],
+  d: readonly number[],
+  box: readonly [Vec3, Vec3],
+  range: readonly [number, number]
+): [number, number] {
+  let [lo, hi] = range;
+  for (let a = 0; a < 3; a++) {
+    if (Math.abs(d[a]) < 1e-9) {
+      if (p[a] < box[0][a] || p[a] > box[1][a]) return [1, 0];
+    } else {
+      const ta = (box[0][a] - p[a]) / d[a];
+      const tb = (box[1][a] - p[a]) / d[a];
+      lo = Math.max(lo, Math.min(ta, tb));
+      hi = Math.min(hi, Math.max(ta, tb));
+    }
+  }
+  return [lo, hi];
 }
 
 /** Abaixo deste gradiente (UH/mm) o tecido é homogêneo: sem relevo. */
@@ -129,29 +166,77 @@ export function scene3D(
   options: Scene3DOptions
 ): Scene3D {
   const rgba = new Uint8ClampedArray(4 * size.width * size.height);
-  const [dx, dy, dz] = viewDirection(frame);
+  const dir = options.ray ?? viewDirection(frame);
+  const [dx, dy, dz] = dir;
   const step = Math.min(1.5, Math.max(0.7, vol.minSpacing));
-  const steps = Math.max(1, Math.round(options.depth / step));
   // luz vinda do observador, do alto e da esquerda da imagem
+  const mix = options.light ?? DEFAULT_LIGHT;
   const raw = [0, 1, 2].map(
-    (a) => -0.72 * [dx, dy, dz][a] - 0.5 * frame.v[a] - 0.32 * frame.u[a]
+    (a) => -mix[0] * dir[a] - mix[1] * frame.v[a] - mix[2] * frame.u[a]
   );
-  const norm = Math.hypot(raw[0], raw[1], raw[2]);
+  const norm = Math.hypot(raw[0], raw[1], raw[2]) || 1;
   const [lx, ly, lz] = raw.map((c) => c / norm);
-  const faceLight = -(dx * lx + dy * ly + dz * lz);
   const tf = new Float32Array(4);
-  const { style, background, weight, refine } = options;
+  const { style, background, weight, refine, clip, box } = options;
+  const brightness = options.brightness ?? 1;
+  // a face do corte é chapada: a luz que ela recebe é uma só
+  const cn = clip ? clip.normal : dir;
+  const faceLight = Math.max(0, -(cn[0] * lx + cn[1] * ly + cn[2] * lz));
+  const reach = clip ? Infinity : options.depth;
+  const span = [0, 0, 0];
 
-  /** Iluminação (0–1) no ponto: face do corte chapada, relevo pelo gradiente. */
+  /**
+   * Trecho do raio a percorrer; devolve se ele começa na face do corte.
+   * Sem trecho, span[1] < span[0].
+   */
+  function limits(x0: number, y0: number, z0: number): boolean {
+    let t0 = 0;
+    let t1 = reach;
+    let face = !clip;
+    if (clip) {
+      const s0 =
+        (x0 - clip.point[0]) * cn[0] +
+        (y0 - clip.point[1]) * cn[1] +
+        (z0 - clip.point[2]) * cn[2];
+      const dn = dx * cn[0] + dy * cn[1] + dz * cn[2];
+      if (Math.abs(dn) < 1e-6) {
+        t1 = s0 >= 0 && s0 <= clip.depth ? 1e9 : -1;
+      } else {
+        const ta = -s0 / dn;
+        const tb = (clip.depth - s0) / dn;
+        t0 = Math.max(0, Math.min(ta, tb));
+        t1 = Math.max(ta, tb);
+        // entra pela face do corte quando vem do lado retirado
+        face = dn > 0 && ta >= 0;
+      }
+    }
+    if (box && t1 >= t0) {
+      const before = t0;
+      [t0, t1] = rayInBox([x0, y0, z0], dir, box, [t0, Math.min(t1, 1e9)]);
+      if (t0 > before + 1e-6) face = false;
+    }
+    span[0] = t0;
+    span[1] = t1;
+    return face;
+  }
+
+  // superfície de frente para o observador: luz do tecido homogêneo visto
+  // antes de qualquer relevo (sem girar, é a mesma da face do corte)
+  const facing = Math.max(0, -(dx * lx + dy * ly + dz * lz));
+
+  /** Iluminação (0–1) pelo relevo no ponto; −1 = tecido homogêneo, sem relevo. */
   function lightAt(x: number, y: number, z: number, hu: number) {
     const gx = sample(vol, x + step, y, z) - hu;
     const gy = sample(vol, x, y + step, z) - hu;
     const gz = sample(vol, x, y, z + step) - hu;
     const g = Math.hypot(gx, gy, gz);
-    if (g < FLAT_GRADIENT * step) return faceLight;
+    if (g < FLAT_GRADIENT * step) return -1;
     // a normal aponta para o lado menos denso (para fora da superfície)
     return Math.max(0, -(gx * lx + gy * ly + gz * lz) / g);
   }
+
+  const shareAt = weight ?? (() => 1);
+  const refineAt = refine ?? ((share: number) => share);
 
   function paint(index: number, x0: number, y0: number, z0: number) {
     let r = 0;
@@ -160,24 +245,33 @@ export function scene3D(
     let alpha = 0;
     // início do raio desviado por pixel: tira os anéis do passo fixo
     const shift = jitter(index);
+    const face = limits(x0, y0, z0);
+    // tecido homogêneo herda a luz da última superfície que o raio cruzou
+    let lit = face ? faceLight : facing;
+    const start = span[0];
+    const steps = Math.ceil((span[1] - start) / step);
     for (let i = 0; i < steps && alpha < 0.985; i++) {
-      const t = (i + shift) * step;
+      const t = start + (i + shift) * step;
       const x = x0 + dx * t;
       const y = y0 + dy * t;
       const z = z0 + dz * t;
-      const share = weight ? weight(x, y, z) : 1;
+      const share = shareAt(x, y, z);
       if (share < 0.02) continue;
       const hu = sample(vol, x, y, z);
       transfer(style, hu, tf);
-      tf[3] *= refine ? refine(share, hu) : share;
+      tf[3] *= refineAt(share, hu);
       if (tf[3] > 0.0005) {
         const opacity = 1 - Math.exp(-tf[3] * step);
         // a face do corte (primeira amostra) é chapada; o resto tem relevo
-        const lit = i === 0 ? faceLight : lightAt(x, y, z, hu);
-        const light = 0.32 + 0.68 * lit;
+        const relief = i === 0 && face ? -1 : lightAt(x, y, z, hu);
+        lit = relief < 0 ? lit : relief;
+        const light = (0.32 + 0.68 * lit) * brightness;
         // o que está mais fundo escurece um pouco: dá a noção de distância
         const part =
-          (1 - alpha) * opacity * light * (1 - 0.5 * (t / options.depth));
+          (1 - alpha) *
+          opacity *
+          light *
+          (1 - 0.5 * Math.min(1, (t - start) / options.depth));
         r += part * tf[0];
         g += part * tf[1];
         b += part * tf[2];

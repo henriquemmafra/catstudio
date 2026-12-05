@@ -288,6 +288,34 @@ Limites: a mesa do tomógrafo não é pele (use "remover a mesa" na vista 3D);
 em paciente com mais de ~7 cm de gordura subcutânea sobra a parte mais funda;
 a gordura da axila sai junto, porque é contínua com a subcutânea.
 
+### Diretor de arte: pedidos de 3D em texto e registro do que não entendeu
+
+O diretor passou a entender, no interpretador local (nada sai do computador):
+
+- **Tirar**: "sem a pele", "sem os ossos", "tira as costelas", "esconde a
+  coluna"; "volta os ossos", "mostra tudo" desfazem. O esqueleto vem da mesma
+  heurística da escultura do 3D (`director/bone.ts`), na grade grosseira.
+- **Isolar**: "só os pulmões", "só o coração" (região estimada), "só os
+  ossos", "só os vasos" (contraste, sem o esqueleto), "3D do coração".
+- **De onde olhar**: "visto de trás", "vista lateral direita", "de cima",
+  "oblíqua anterior esquerda"; "gira 30 graus para a direita", "inclina 15
+  graus para cima" (os giros se somam); "sem giro" volta. Com o observador
+  girado, o corte fica onde estava e os raios partem de fora do corpo.
+- **Luz e enquadramento**: "luz de cima / da esquerda / de frente", "mais
+  claro", "mais escuro", "aproxima", "zoom 2x", "afasta", "sem zoom", fundo
+  azul, verde, bege, vinho.
+- "desfaz" escrito na caixa faz o mesmo que o botão.
+
+Quando a IA responde, esses campos continuam vindo do texto (`forced`), porque
+a rota da nuvem pode não conhecê-los.
+
+**Registro**: o que o diretor não entende fica guardado só neste navegador
+(`localStorage`, chave `catstudio_diretor_log`, até 200 pedidos): pedido não
+entendido, pedido em que sobrou uma parte ("Não usei: …") e o botão **Não era
+isso**. **Copiar registro** põe o texto na área de transferência para colar
+numa conversa e ensinar o que faltou. Vai só o texto do pedido (sem números
+longos), o que foi entendido e as palavras que sobraram; nada do exame.
+
 ### Diretor de arte → "Editar no 3D"
 
 O botão **Editar no 3D** leva a imagem montada pelo diretor para a vista 3D

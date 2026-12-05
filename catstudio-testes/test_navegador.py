@@ -2003,3 +2003,68 @@ def test_fora_do_corpo_some_mesmo_com_o_ar_visivel(session):
     voltou = claro()
     assert (voltou & sumiu).sum() > 0.9 * sumiu.sum(), (int(sumiu.sum()), int((voltou & sumiu).sum()))
     assert not session.errors, session.errors
+
+
+# ------------------------------------------------------------------ diretor: 3D por texto e registro
+
+def test_diretor_entende_pedidos_de_3d_e_registra_o_que_nao_entende(session):
+    page = _director(session)
+    notas = lambda: " ".join(n.inner_text() for n in page.get_by_test_id("director-note").all())
+
+    def cores():
+        return page.evaluate("""() => { const c = document.querySelector('[data-testid=director-cut]');
+            const d = c.getContext('2d').getImageData(40, 40, c.width - 80, c.height - 120).data;
+            let lit = 0, sum = 0;
+            for (let i = 0; i < d.length; i += 4) { const v = d[i] + d[i+1] + d[i+2]; sum += v; if (v > 60) lit++; }
+            return { lit: lit / (d.length / 4), sum }; }""")
+
+    entendi = _ask_director(page, "coronal em 3d sem a pele e sem as costelas")
+    assert "reconstrução 3D recortada no plano" in entendi
+    assert "sem a pele" in entendi and "sem os ossos" in entendi
+    # a primeira imagem espera as regiões (pele, ossos) serem calculadas
+    page.wait_for_function("""() => { const c = document.querySelector('[data-testid=director-cut]');
+        const d = c.getContext('2d').getImageData(40, 40, c.width - 80, c.height - 120).data;
+        let lit = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i+1] + d[i+2] > 60) lit++;
+        return lit / (d.length / 4) > 0.2; }""", timeout=60000)
+    page.wait_for_timeout(1500)
+    reto = cores()
+    assert reto["lit"] > 0.2, reto
+
+    # o observador dá a volta; o corte fica onde estava
+    entendi = _ask_director(page, "gira 30 graus para a direita e inclina 15 graus para cima")
+    assert "girada 30° para a direita" in entendi and "vista 15° mais de cima" in entendi
+    page.wait_for_timeout(2500)
+    girado = cores()
+    assert girado["lit"] > 0.1 and girado["sum"] != reto["sum"], (reto, girado)
+
+    entendi = _ask_director(page, "visto de trás, luz de cima, mais claro")
+    assert "girada 180°" in entendi and "luz de cima" in entendi and "mais clara" in entendi
+    assert "vista 15°" not in entendi
+
+    entendi = _ask_director(page, "só os ossos, aproxima")
+    assert "só dos ossos" in entendi and "aproximada 1,5×" in entendi
+
+    # "desfaz" escrito faz o mesmo que o botão
+    antes = page.get_by_test_id("director-understood").inner_text()
+    _ask_director(page, "desfaz")
+    assert page.get_by_test_id("director-understood").inner_text() != antes
+    assert "girada 180°" in page.get_by_test_id("director-understood").inner_text()
+
+    # o que ele não entende vai para o registro, que só fica neste navegador
+    assert page.get_by_test_id("director-log").count() == 0
+    _ask_director(page, "mostra o fígado")
+    assert "figado" in notas()
+    _ask_director(page, "sem a pele e tira a mesa")
+    assert 'Ainda não sei tirar "mesa"' in notas()
+    assert "2 pedidos não entendidos" in page.get_by_test_id("director-log").inner_text()
+    page.get_by_test_id("director-not-that").click()
+    assert "3 pedidos" in page.get_by_test_id("director-log").inner_text()
+    registro = page.evaluate("() => JSON.parse(localStorage.getItem('catstudio_diretor_log'))")
+    assert [e["motivo"] for e in registro] == ["nao-entendeu", "sobrou", "nao-era-isso"]
+    assert registro[0]["sobrou"] == ["figado"] and registro[1]["sobrou"] == ["mesa"]
+    assert "sem a pele" in registro[2]["entendeu"]
+    assert not session.external, session.external
+    page.get_by_test_id("director-log-copy").click()
+    page.get_by_test_id("director-log-copied").wait_for(timeout=5000)
+    page.get_by_test_id("director-log-clear").click()
+    assert page.get_by_test_id("director-log").count() == 0

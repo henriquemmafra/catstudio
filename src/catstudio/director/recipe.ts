@@ -49,8 +49,38 @@ export const ALIGNMENTS = ['paciente', 'aparelho'] as const;
 export type Alignment = (typeof ALIGNMENTS)[number];
 
 /** O que a reconstrução 3D mostra sozinho (o resto fica transparente). */
-export const ISOLATIONS = ['nada', 'pulmoes'] as const;
+export const ISOLATIONS = [
+  'nada',
+  'pulmoes',
+  'coracao',
+  'osso',
+  'vasos',
+] as const;
 export type Isolation = (typeof ISOLATIONS)[number];
+
+export const ISOLATION_LABEL: Record<Isolation, string> = {
+  nada: '',
+  pulmoes: 'só dos pulmões',
+  coracao: 'só do coração (região estimada)',
+  osso: 'só dos ossos',
+  vasos: 'só dos vasos com contraste',
+};
+
+/** De onde vem a luz da reconstrução 3D, para quem olha a imagem. */
+export const LIGHTS = [
+  'padrao',
+  'frente',
+  'cima',
+  'baixo',
+  'esquerda',
+  'direita',
+] as const;
+export type Light = (typeof LIGHTS)[number];
+
+export const TURN_LIMITS = [-180, 180] as const;
+export const TILT_LIMITS = [-80, 80] as const;
+export const ZOOM_LIMITS = [1, 6] as const;
+export const BRIGHTNESS_LIMITS = [0.5, 1.8] as const;
 
 /** O que a reconstrução 3D tira de cima (pele e gordura subcutânea). */
 export const REMOVALS = ['nada', 'pele'] as const;
@@ -106,6 +136,20 @@ export interface Recipe {
   alinhamento: Alignment;
   isolar: Isolation;
   retirar: Removal;
+  /** Reconstrução 3D sem o esqueleto (costelas, coluna, esterno). */
+  semOsso: boolean;
+  /**
+   * Reconstrução 3D: o observador dá a volta no corpo, em graus. + leva o
+   * observador para a direita da imagem (aparece mais do lado direito dela).
+   */
+  giro: number;
+  /** Reconstrução 3D: + sobe o observador (olha mais de cima). */
+  inclinacao: number;
+  /** Aproximação, 1 = campo inteiro. */
+  zoom: number;
+  luz: Light;
+  /** Brilho da reconstrução 3D, 1 = padrão. */
+  brilho: number;
 }
 
 export const THICKNESS_LIMITS = [1, 300] as const;
@@ -128,7 +172,44 @@ export const defaultRecipe = (): Recipe => ({
   alinhamento: 'paciente',
   isolar: 'nada',
   retirar: 'nada',
+  semOsso: false,
+  giro: 0,
+  inclinacao: 0,
+  zoom: 1,
+  luz: 'padrao',
+  brilho: 1,
 });
+
+/** Campos que só valem na reconstrução 3D. */
+export const ONLY_3D = [
+  'isolar',
+  'retirar',
+  'semOsso',
+  'giro',
+  'inclinacao',
+  'luz',
+  'brilho',
+] as const;
+
+/** Fora do 3D, o que é só do 3D volta ao padrão. */
+export function settle(recipe: Recipe): Recipe {
+  if (recipe.projecao === '3d') return recipe;
+  const base = defaultRecipe();
+  const out = { ...recipe } as Record<string, unknown>;
+  ONLY_3D.forEach((key) => {
+    out[key] = base[key];
+  });
+  return out as unknown as Recipe;
+}
+
+/** O observador saiu de frente para o plano (girou ou inclinou). */
+export const isTurned = (recipe: Recipe) =>
+  recipe.projecao === '3d' &&
+  (Math.abs(recipe.giro) >= 0.5 || Math.abs(recipe.inclinacao) >= 0.5);
+
+/** Ângulo trazido para −180…180. */
+export const wrapTurn = (deg: number) =>
+  ((((deg + 180) % 360) + 360) % 360) - 180;
 
 const oneOf = <T extends string>(
   value: unknown,
@@ -145,6 +226,21 @@ const numberIn = (
   typeof value === 'number' && Number.isFinite(value)
     ? Math.min(max, Math.max(min, value))
     : fallback;
+
+/** Os campos da reconstrução 3D (tecidos, observador, luz), conferidos. */
+function sanitize3d(r: Record<string, unknown>, base: Recipe) {
+  return {
+    semOsso: typeof r.semOsso === 'boolean' ? r.semOsso : base.semOsso,
+    giro:
+      typeof r.giro === 'number' && Number.isFinite(r.giro)
+        ? wrapTurn(r.giro)
+        : base.giro,
+    inclinacao: numberIn(r.inclinacao, ...TILT_LIMITS, base.inclinacao),
+    zoom: numberIn(r.zoom, ...ZOOM_LIMITS, base.zoom),
+    luz: oneOf(r.luz, LIGHTS, base.luz),
+    brilho: numberIn(r.brilho, ...BRIGHTNESS_LIMITS, base.brilho),
+  };
+}
 
 /**
  * Confere uma receita vinda de fora (IA, armazenamento): o que faltar ou vier
@@ -173,6 +269,7 @@ export function sanitizeRecipe(raw: unknown, base = defaultRecipe()): Recipe {
     alinhamento: oneOf(r.alinhamento, ALIGNMENTS, base.alinhamento),
     isolar: oneOf(r.isolar, ISOLATIONS, base.isolar),
     retirar: oneOf(r.retirar, REMOVALS, base.retirar),
+    ...sanitize3d(r, base),
   };
 }
 
@@ -244,23 +341,60 @@ const SHIFT_WORDS: Record<PlaneName, [string, string]> = {
   axial: ['acima', 'abaixo'],
 };
 
+const LIGHT_LABEL: Record<Light, string> = {
+  padrao: '',
+  frente: 'de frente',
+  cima: 'de cima',
+  baixo: 'de baixo',
+  esquerda: 'da esquerda',
+  direita: 'da direita',
+};
+
 const STYLE_BY_WINDOW: Partial<Record<WindowName, string>> = {
   osso: 'só osso',
   angio: 'vasos em destaque',
 };
 
+const degrees = (value: number) => `${Math.round(Math.abs(value))}°`;
+
+/** De onde se olha e com que luz, em palavras. */
+function cameraParts(recipe: Recipe): string[] {
+  const parts: Array<[boolean, string]> = [
+    [
+      Math.abs(recipe.giro) >= 0.5,
+      `girada ${degrees(recipe.giro)} para a ${recipe.giro > 0 ? 'direita' : 'esquerda'}`,
+    ],
+    [
+      Math.abs(recipe.inclinacao) >= 0.5,
+      `vista ${degrees(recipe.inclinacao)} mais de ${recipe.inclinacao > 0 ? 'cima' : 'baixo'}`,
+    ],
+    [recipe.luz !== 'padrao', `luz ${LIGHT_LABEL[recipe.luz]}`],
+    [recipe.brilho >= 1.05, 'mais clara'],
+    [recipe.brilho <= 0.95, 'mais escura'],
+  ];
+  return parts.filter(([wanted]) => wanted).map(([, text]) => text);
+}
+
+/** A reconstrução 3D em palavras: o que mostra e o que tirou. */
+function parts3d(recipe: Recipe): string[] {
+  const noBone = recipe.semOsso && recipe.isolar !== 'osso';
+  if (recipe.isolar !== 'nada')
+    return [
+      `reconstrução 3D ${ISOLATION_LABEL[recipe.isolar]}, vista de fora`,
+      ...(noBone ? ['sem os ossos'] : []),
+    ];
+  return [
+    `reconstrução 3D recortada no plano, ${mm(recipe.espessura)} de profundidade`,
+    `cores: ${STYLE_BY_WINDOW[recipe.janela] ?? 'tecidos'}`,
+    ...(recipe.retirar === 'pele' ? ['sem a pele e a gordura subcutânea'] : []),
+    ...(noBone ? ['sem os ossos'] : []),
+  ];
+}
+
 /** Projeção e janela (ou, no 3D, profundidade e estilo de cor), em palavras. */
 function lookParts(recipe: Recipe): string[] {
-  if (recipe.projecao === '3d' && recipe.isolar === 'pulmoes')
-    return ['reconstrução 3D só dos pulmões, inteiros, vistos de fora'];
   if (recipe.projecao === '3d')
-    return [
-      `reconstrução 3D recortada no plano, ${mm(recipe.espessura)} de profundidade`,
-      `cores: ${STYLE_BY_WINDOW[recipe.janela] ?? 'tecidos'}`,
-      ...(recipe.retirar === 'pele'
-        ? ['sem a pele e a gordura subcutânea']
-        : []),
-    ];
+    return [...parts3d(recipe), ...cameraParts(recipe)];
   const projection =
     recipe.projecao === 'fina'
       ? 'corte fino'
@@ -286,6 +420,10 @@ export function describeRecipe(recipe: Recipe, lm?: Landmarks): string {
   parts.push(...lookParts(recipe));
   if (recipe.campo !== 'tudo')
     parts.push(recipe.campo === 'torax' ? 'só o tórax' : 'só o abdome');
+  if (recipe.zoom > 1.01)
+    parts.push(
+      `aproximada ${String(Math.round(recipe.zoom * 10) / 10).replace('.', ',')}×`
+    );
   if (recipe.alinhamento === 'aparelho') parts.push('eixos do aparelho');
   return parts.join(' · ');
 }

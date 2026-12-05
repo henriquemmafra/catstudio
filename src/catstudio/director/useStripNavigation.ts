@@ -28,7 +28,7 @@ export function useStripNavigation(options: NavigationOptions) {
   const position = computed(() => {
     const target = recipe.value;
     const limits = target ? options.limits(target) : null;
-    if (!target || !limits || target.isolar === 'pulmoes') return null;
+    if (!target || !limits || target.isolar !== 'nada') return null;
     return { min: limits[0], max: limits[1], value: target.deslocamento };
   });
 

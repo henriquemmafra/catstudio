@@ -65,7 +65,7 @@ export function useStrip(options: StripOptions) {
   const neighbours = (recipe: Recipe) => {
     const space = options.spaceOf(recipe);
     // pulmões isolados mostram o órgão inteiro: a posição não muda a imagem
-    if (!space || recipe.isolar === 'pulmoes') return [];
+    if (!space || recipe.isolar !== 'nada') return [];
     return stripOffsets(recipe.deslocamento, shiftLimits(recipe, space.lm));
   };
 
