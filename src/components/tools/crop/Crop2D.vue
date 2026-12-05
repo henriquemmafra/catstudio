@@ -15,6 +15,7 @@ import {
   DeepReadonly,
   defineComponent,
   inject,
+  onBeforeUnmount,
   MaybeRef,
   PropType,
   ref,
@@ -26,6 +27,8 @@ import { vec3 } from 'gl-matrix';
 import useViewAnimationStore from '@/src/store/view-animation';
 import { Maybe } from '@/src/types';
 import { VtkViewContext } from '@/src/components/vtk/context';
+import { useEventListener } from '@vueuse/core';
+import { insideRanges, shiftRange } from '@/src/catstudio/cropMove';
 import Crop2DLineHandle from './Crop2DLineHandle.vue';
 import { CropLines } from './types';
 
@@ -214,6 +217,85 @@ function useDragging({
   };
 }
 
+/**
+ * CatStudio: arrastar por dentro do retângulo move a caixa de corte inteira
+ * (sem mudar o tamanho). As bordas continuam ajustando cada lado.
+ */
+function useMoveBox(options: {
+  container: () => HTMLElement | null;
+  mouseEventToLPSPoint: (ev: PointerEvent) => LPSPoint | null;
+  axes: () => LPSAxis[];
+  getRange: (axis: LPSAxis) => readonly number[];
+  getExtent: (axis: LPSAxis) => readonly number[];
+  setRange: (axis: LPSAxis, range: Vector2) => void;
+}) {
+  const container = computed(options.container);
+  let start: { point: LPSPoint; ranges: Vector2[]; axes: LPSAxis[] } | null =
+    null;
+  const viewAnimationStore = useViewAnimationStore();
+  const requestor = Symbol('Crop2DMoveRequestor');
+
+  const inside = (ev: PointerEvent) => {
+    const axes = options.axes();
+    const point = options.mouseEventToLPSPoint(ev);
+    if (axes.length !== 2 || !point) return null;
+    const ranges = axes.map((axis) => [...options.getRange(axis)] as Vector2);
+    const here: [number, number] = [point[axes[0]], point[axes[1]]];
+    return insideRanges(here, [ranges[0], ranges[1]])
+      ? { point, ranges, axes }
+      : null;
+  };
+  // as bordas (alças) têm o arrasto delas
+  const onHandle = (ev: Event) =>
+    (ev.target as Element | null)?.tagName?.toLowerCase() === 'line';
+
+  useEventListener(
+    container,
+    'pointerdown',
+    (ev: PointerEvent) => {
+      if (ev.button !== 0 || ev.buttons !== 1 || ev.ctrlKey || ev.shiftKey)
+        return;
+      if (onHandle(ev)) return;
+      start = inside(ev);
+      if (!start) return;
+      ev.stopPropagation();
+      ev.preventDefault();
+      viewAnimationStore.requestAnimation(requestor, { byViewType: ['3D'] });
+    },
+    { capture: true }
+  );
+  useEventListener(window, 'pointermove', (ev: PointerEvent) => {
+    const el = container.value;
+    if (!start) {
+      // o cursor avisa que dá para mover
+      if (el && ev.buttons === 0 && el.contains(ev.target as Node))
+        el.style.cursor = !onHandle(ev) && inside(ev) ? 'move' : '';
+      return;
+    }
+    const point = options.mouseEventToLPSPoint(ev);
+    if (!point) return;
+    const from = start;
+    from.axes.forEach((axis, index) => {
+      const delta = point[axis] - from.point[axis];
+      options.setRange(
+        axis,
+        shiftRange(from.ranges[index], options.getExtent(axis), delta)
+      );
+    });
+  });
+  const stop = () => {
+    if (!start) return;
+    start = null;
+    viewAnimationStore.cancelAnimation(requestor);
+  };
+  useEventListener(window, 'pointerup', stop);
+  useEventListener(window, 'pointercancel', stop);
+  onBeforeUnmount(() => {
+    stop();
+    if (container.value) container.value.style.cursor = '';
+  });
+}
+
 export default defineComponent({
   props: {
     viewId: {
@@ -282,30 +364,44 @@ export default defineComponent({
       view.renderer
     );
 
-    const { onPointerDown, onPointerMove, onPointerUp } = useDragging({
-      mouseEventToLPSPoint(ev: PointerEvent) {
-        const sliceInfo = currentSlice.value;
-        if (!sliceInfo) return null;
+    const mouseEventToLPSPoint = (ev: PointerEvent) => {
+      const sliceInfo = currentSlice.value;
+      if (!sliceInfo) return null;
 
-        const { lpsOrientation, worldToIndex } = imageMetadata.value;
-        const coord = intersectMouseEventWithPlane(
-          ev,
-          view.renderer,
-          sliceInfo.planeOrigin,
-          sliceInfo.planeNormal
-        );
-        if (!coord) return null;
+      const { lpsOrientation, worldToIndex } = imageMetadata.value;
+      const coord = intersectMouseEventWithPlane(
+        ev,
+        view.renderer,
+        sliceInfo.planeOrigin,
+        sliceInfo.planeNormal
+      );
+      if (!coord) return null;
 
-        // convert from world to index
-        vec3.transformMat4(coord, coord, worldToIndex);
+      // convert from world to index
+      vec3.transformMat4(coord, coord, worldToIndex);
 
-        const point = createLPSPoint();
-        point.Sagittal = coord[lpsOrientation.Sagittal];
-        point.Coronal = coord[lpsOrientation.Coronal];
-        point.Axial = coord[lpsOrientation.Axial];
+      const point = createLPSPoint();
+      point.Sagittal = coord[lpsOrientation.Sagittal];
+      point.Coronal = coord[lpsOrientation.Coronal];
+      point.Axial = coord[lpsOrientation.Axial];
 
-        return point;
+      return point;
+    };
+
+    useMoveBox({
+      container: () => view.interactor.getContainer() ?? null,
+      mouseEventToLPSPoint,
+      axes: () => inPlaneAxes.value,
+      getRange: (axis) => cropPlanes.value[axis],
+      getExtent: (axis) => imageExtent.value[axis],
+      setRange(axis, range) {
+        if (imageId.value)
+          cropStore.setCroppingForAxis(imageId.value, axis, range);
       },
+    });
+
+    const { onPointerDown, onPointerMove, onPointerUp } = useDragging({
+      mouseEventToLPSPoint,
       getCropEdgePos(axis: LPSAxis, lowerUpper: 0 | 1) {
         return cropPlanes.value[axis][lowerUpper];
       },

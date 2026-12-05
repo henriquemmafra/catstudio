@@ -170,6 +170,12 @@ Tirar mesa também é heurística e só foi testada em fantoma: corta contatos
 de até 2 voxels entre corpo e mesa (roupa, lençol); um braço ao lado do corpo
 sem encostar nele sai junto com a mesa; desfaça se errar.
 
+**Mover a caixa de corte nos cortes**: com o recorte ligado, arrastar por
+dentro do retângulo num corte axial, sagital ou coronal move a caixa inteira,
+sem mudar o tamanho (ela para na borda do exame; o cursor vira "mover"). As
+bordas continuam ajustando cada lado; os outros botões do mouse e o arrasto
+fora do retângulo seguem como antes.
+
 **Girar a caixa de corte**: com a ferramenta de recorte ligada, aparecem no
 alto da vista 3D: **De frente para a tela** (gire o exame até o ângulo que
 quiser e clique — a caixa fica de frente para a tela e o corte, paralelo a

@@ -2068,3 +2068,53 @@ def test_diretor_entende_pedidos_de_3d_e_registra_o_que_nao_entende(session):
     page.get_by_test_id("director-log-copied").wait_for(timeout=5000)
     page.get_by_test_id("director-log-clear").click()
     assert page.get_by_test_id("director-log").count() == 0
+
+
+# ------------------------------------------------------------------ recorte: mover a caixa nos cortes
+
+def test_recorte_arrastar_por_dentro_move_a_caixa_nos_cortes(session):
+    """Com o recorte ligado, arrastar por dentro do retângulo num corte move a
+    caixa inteira (mesmo tamanho); fora dele, nada muda."""
+    page = session.page
+    session.open_files(files_of("ax_main"))
+    page.wait_for_timeout(4000)
+    page.evaluate(f"() => {PINIA}._s.get('tool').setCurrentTool('Crop')")
+    caixa_de = f"""() => {{ const p = {PINIA}; const id = [...p._s.get('image-cache').imageIds][0];
+        return JSON.parse(JSON.stringify(p._s.get('crop').croppingByImageID[id])); }}"""
+    # caixa no meio, com metade do tamanho em cada eixo
+    page.evaluate(f"""() => {{ const p = {PINIA}; const crop = p._s.get('crop');
+        const id = [...p._s.get('image-cache').imageIds][0];
+        const c = JSON.parse(JSON.stringify(crop.croppingByImageID[id]));
+        const half = ([a, b]) => [a + (b - a) / 4, b - (b - a) / 4];
+        crop.setCropping(id, {{ Sagittal: half(c.Sagittal), Coronal: half(c.Coronal), Axial: half(c.Axial) }}); }}""")
+    page.wait_for_timeout(500)
+    antes = page.evaluate(caixa_de)
+    tamanho = lambda c: {k: round(v[1] - v[0], 3) for k, v in c.items()}
+    for vista in page.get_by_test_id("vtk-view vtk-two-view").all():
+        if not vista.is_visible():
+            continue
+        b = vista.bounding_box()
+        cx, cy = b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
+        inicio = page.evaluate(caixa_de)
+        page.mouse.move(cx, cy)
+        page.mouse.down()
+        page.mouse.move(cx + 12, cy + 9, steps=4)
+        page.mouse.move(cx + 24, cy + 18, steps=4)
+        page.mouse.up()
+        page.wait_for_timeout(300)
+        depois = page.evaluate(caixa_de)
+        mudou = [k for k in depois if abs(depois[k][0] - inicio[k][0]) > 0.5]
+        assert len(mudou) == 2, (inicio, depois)
+        assert tamanho(depois) == tamanho(inicio), (inicio, depois)
+    assert page.evaluate(caixa_de) != antes
+    # arrastar fora do retângulo (canto da vista) não mexe na caixa
+    vista = [v for v in page.get_by_test_id("vtk-view vtk-two-view").all() if v.is_visible()][0]
+    b = vista.bounding_box()
+    parado = page.evaluate(caixa_de)
+    page.mouse.move(b["x"] + 6, b["y"] + b["height"] - 6)
+    page.mouse.down()
+    page.mouse.move(b["x"] + 30, b["y"] + b["height"] - 30, steps=4)
+    page.mouse.up()
+    assert tamanho(page.evaluate(caixa_de)) == tamanho(parado)
+    assert page.evaluate(caixa_de) == parado
+    assert not session.errors, session.errors
