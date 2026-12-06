@@ -323,8 +323,33 @@ export const OBJECT_COLORS = [
   '#64d2ff',
   '#ff6fb5',
 ];
-/** O número do objeto cabe num byte, e a vista 3D separa as cores por faixa. */
-export const MAX_OBJECTS = 24;
+/**
+ * O número do objeto cabe num byte (a máscara é de 8 bits) e a vista 3D grava
+ * um código por objeto num volume de 16 bits: 250 objetos cabem nos dois.
+ */
+export const MAX_OBJECTS = 250;
+
+/** Cor de um objeto novo: as oito da paleta e, depois, matizes bem separados. */
+export function objectColor(id: number): string {
+  if (id <= OBJECT_COLORS.length) return OBJECT_COLORS[id - 1];
+  const hue = ((id * 137.508) % 360) / 60;
+  const light = id % 2 ? 0.62 : 0.5;
+  const chroma = (1 - Math.abs(2 * light - 1)) * 0.85;
+  const x = chroma * (1 - Math.abs((hue % 2) - 1));
+  const [r, g, b] = [
+    [chroma, x, 0],
+    [x, chroma, 0],
+    [0, chroma, x],
+    [0, x, chroma],
+    [x, 0, chroma],
+    [chroma, 0, x],
+  ][Math.floor(hue) % 6];
+  const hex = (v: number) =>
+    Math.round((v + light - chroma / 2) * 255)
+      .toString(16)
+      .padStart(2, '0');
+  return `#${hex(r)}${hex(g)}${hex(b)}`;
+}
 
 function viewOf(imageID: string): HighlightView {
   highlightViews[imageID] ??= {
@@ -353,7 +378,7 @@ export function addObject(
   const object: AnatomyObject = {
     id,
     name: name?.trim() || `Objeto ${id}`,
-    color: OBJECT_COLORS[(id - 1) % OBJECT_COLORS.length],
+    color: objectColor(id),
     visible: true,
     voxels: 0,
   };
@@ -361,6 +386,20 @@ export function addObject(
   view.selected = id;
   view.color = object.color;
   return object;
+}
+
+/**
+ * Objeto para um vaso novo: reaproveita o selecionado se ele ainda está
+ * vazio; senão cria outro ("Vaso 3"), já selecionado. null se a lista encheu.
+ */
+export function objectForNewVessel(imageID: string): AnatomyObject | null {
+  const view = viewOf(imageID);
+  const current = view.objects.find((o) => o.id === view.selected);
+  if (current && !current.voxels) return current;
+  const created = addObject(imageID);
+  if (created && created.name === `Objeto ${created.id}`)
+    created.name = `Vaso ${created.id}`;
+  return created;
 }
 
 /** O objeto que recebe o "crescer" (cria o primeiro, se não houver). */

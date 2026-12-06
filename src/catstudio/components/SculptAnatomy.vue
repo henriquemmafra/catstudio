@@ -18,6 +18,7 @@ import {
   setObject,
 } from '@/src/catstudio/sculpt/state';
 import { volumeMl } from '@/src/catstudio/sculpt/tools';
+import { sliceOverlay } from '@/src/catstudio/sculpt/overlay';
 import {
   baseImageOf,
   baseVersions,
@@ -92,6 +93,14 @@ function remove(id: number) {
         + objeto
       </v-btn>
     </div>
+    <label class="anatomy-slices">
+      <input
+        v-model="sliceOverlay.enabled"
+        type="checkbox"
+        data-testid="anatomy-color-slices"
+      />
+      pintar os objetos nos cortes (axial, coronal, sagital)
+    </label>
     <div class="anatomy-row" data-testid="anatomy-base">
       <input
         type="checkbox"
@@ -216,6 +225,14 @@ function remove(id: number) {
 </template>
 
 <style scoped>
+.anatomy-slices {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  opacity: 0.85;
+  margin: 2px 0 4px;
+}
 .anatomy {
   margin-top: 6px;
   padding-top: 6px;

@@ -56,6 +56,7 @@ import {
   sculptVersions,
 } from '@/src/catstudio/sculpt/state';
 import {
+  OBJECT_BASE,
   OBJECT_STEP,
   focusOf,
   guardOpacity,
@@ -314,11 +315,11 @@ function catstudioLook(renderer: vtkRenderer, property: vtkVolumeProperty) {
 //    fica com o peso escolhido (translúcido e mais escuro).
 const highlightColor = vtkColorTransferFunction.newInstance();
 const highlightOpacity = vtkPiecewiseFunction.newInstance();
-// o segundo componente leva o código do objeto (1000, 2000…): abaixo do
-// primeiro código é "ar" (inclusive o valor dos escondidos)
+// o segundo componente leva o código do objeto (faixa alta, um degrau por
+// objeto): abaixo de metade de OBJECT_BASE é "ar" (inclusive os escondidos)
 highlightOpacity.addPoint(-40000, 0);
-highlightOpacity.addPoint(0.4 * OBJECT_STEP, 0);
-highlightOpacity.addPoint(0.6 * OBJECT_STEP, 0.9);
+highlightOpacity.addPoint(0.5 * OBJECT_BASE, 0);
+highlightOpacity.addPoint(0.6 * OBJECT_BASE, 0.9);
 highlightOpacity.addPoint(40000, 0.9);
 onScopeDispose(() => {
   highlightColor.delete();

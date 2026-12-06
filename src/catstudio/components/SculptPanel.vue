@@ -46,6 +46,8 @@ import { isUndoKey } from '@/src/catstudio/sculpt/keys';
 import { directorLook, lungsWithLook } from '@/src/catstudio/sculpt/look';
 import { keepHeart } from '@/src/catstudio/sculpt/lungs';
 import SculptAnatomy from '@/src/catstudio/components/SculptAnatomy.vue';
+import SculptTabs from '@/src/catstudio/components/SculptTabs.vue';
+import { armGrowVessel } from '@/src/catstudio/sculpt/growVessel';
 import { shouldAutoCut } from '@/src/catstudio/sculpt/autoTable';
 import {
   baseImageOf,
@@ -315,6 +317,9 @@ function toggle(next: Mode) {
   message.value = '';
 }
 
+const growVessel = () =>
+  armGrowVessel({ id: imageId.value, busy: busy.value, open, mode, message });
+
 const removeFragmentsNow = () =>
   run((where) => fragments(where, threshold.value, fragmentMl.value));
 
@@ -362,16 +367,7 @@ function restore() {
     >
       <polygon :points="pathPoints" vector-effect="non-scaling-stroke" />
     </svg>
-    <button
-      v-if="!open"
-      class="sculpt-tab"
-      data-testid="sculpt-tab"
-      title="Abrir as ferramentas 3D"
-      @click="open = true"
-    >
-      <v-icon size="16">mdi-content-cut</v-icon>
-      Ferramentas 3D
-    </button>
+    <SculptTabs v-if="!open" @open="open = true" @grow="growVessel" />
     <div v-else class="sculpt-panel" data-testid="sculpt-panel">
       <div class="sculpt-title">
         Ferramentas 3D
@@ -408,6 +404,20 @@ function restore() {
         </span>
       </div>
 
+      <v-btn
+        block
+        size="small"
+        color="primary"
+        :variant="mode === 'grow-highlight' ? 'flat' : 'tonal'"
+        prepend-icon="mdi-source-branch"
+        class="sculpt-grow-vessel"
+        :disabled="busy"
+        data-testid="grow-vessel"
+        title="Cada vaso vira um objeto novo na lista de Anatomia, com nome e cor"
+        @click="growVessel"
+      >
+        Crescer vaso (objeto novo)
+      </v-btn>
       <div v-for="group in GROUPS" :key="group" class="sculpt-group">
         <span class="sculpt-group-name">{{ GROUP_TITLE[group] }}</span>
         <v-btn
@@ -545,21 +555,8 @@ function restore() {
   stroke-dasharray: 6 4;
 }
 
-.sculpt-tab {
-  position: absolute;
-  top: 40px;
-  left: 6px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(20, 24, 28, 0.85);
-  color: #fff;
-  font-size: 12px;
-  cursor: pointer;
-  pointer-events: all;
+.sculpt-grow-vessel {
+  margin-bottom: 6px;
 }
 
 .sculpt-panel {

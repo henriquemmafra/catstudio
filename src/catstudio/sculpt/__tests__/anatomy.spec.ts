@@ -7,6 +7,8 @@ import {
   editSculpt,
   forgetSculpts,
   hiddenObjects,
+  objectColor,
+  objectForNewVessel,
   highlightMask,
   highlightOf,
   removeObject,
@@ -75,6 +77,29 @@ describe('escultura: lista de anatomia', () => {
     expect(anatomyOf(ID)!.selected).toBe(1);
     clearHighlight(ID);
     expect(anatomyOf(ID)!.objects).toEqual([]);
+  });
+
+  it('cabem 250 objetos: cores distintas e código dentro dos 16 bits do 3D', () => {
+    expect(MAX_OBJECTS).toBe(250);
+    expect(objectCode(MAX_OBJECTS)).toBeLessThan(32767);
+    const colors = new Set(
+      Array.from({ length: 40 }, (_, n) => objectColor(n + 1))
+    );
+    expect(colors.size).toBe(40);
+    colors.forEach((c) => expect(c).toMatch(/^#[0-9a-f]{6}$/));
+  });
+
+  it('crescer vaso: reaproveita o objeto vazio e cria outro quando já tem voxels', () => {
+    const first = objectForNewVessel(ID)!;
+    expect(first.name).toBe('Vaso 1');
+    expect(objectForNewVessel(ID)!.id).toBe(first.id);
+    highlightMask(ID, dims)[0] = first.id;
+    updateHighlight(ID);
+    const second = objectForNewVessel(ID)!;
+    expect(second.id).not.toBe(first.id);
+    expect(second.name).toBe('Vaso 2');
+    expect(second.color).not.toBe(first.color);
+    expect(anatomyOf(ID)!.selected).toBe(second.id);
   });
 
   it('a lista tem limite', () => {

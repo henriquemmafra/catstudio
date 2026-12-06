@@ -51,10 +51,19 @@ export interface Layers {
   coded?: boolean;
 }
 
-/** Distância entre os códigos de dois objetos no segundo componente. */
-export const OBJECT_STEP = 1000;
+/**
+ * Códigos dos objetos no segundo componente do volume do 3D (16 bits). Ficam
+ * todos numa faixa alta e estreita (16 060 a 31 000 para 250 objetos): a borda
+ * de cada objeto é onde a interpolação entre o código e o ar cruza metade de
+ * OBJECT_BASE, e com os códigos próximos uns dos outros essa borda cai quase
+ * no mesmo lugar para todos — um vaso fino não afina nem engorda conforme o
+ * número do objeto.
+ */
+export const OBJECT_BASE = 16000;
+/** Distância entre os códigos de dois objetos. */
+export const OBJECT_STEP = 60;
 /** Valor gravado no 3D para os voxels do objeto `id` (1, 2, 3…). */
-export const objectCode = (id: number) => id * OBJECT_STEP;
+export const objectCode = (id: number) => OBJECT_BASE + id * OBJECT_STEP;
 
 /**
  * Osso translúcido: dois componentes por voxel. O primeiro leva tudo menos o

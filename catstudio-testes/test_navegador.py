@@ -1414,6 +1414,28 @@ def test_camadas_e_destaque_segurando_o_cursor(session):
     page.get_by_test_id("anatomy-remove-1").click()
     assert page.get_by_test_id("anatomy-object-1").count() == 0
     assert vermelho() < 0.1 * pintado
+    # "Crescer vaso": botão à vista com o painel fechado; cada vaso vira um objeto novo, com nome e cor
+    page.get_by_test_id("sculpt-close").click()
+    assert page.get_by_test_id("grow-vessel-tab").is_visible()
+    page.get_by_test_id("grow-vessel-tab").click()
+    assert page.get_by_test_id("sculpt-panel").is_visible()
+    assert [o[1] for o in json.loads(lista())] == ["Vaso 1"]
+    page.mouse.move(caixa["x"] + caixa["width"] / 2, caixa["y"] + caixa["height"] * 0.3)
+    page.mouse.down()
+    page.wait_for_timeout(2500)
+    page.mouse.up()
+    page.wait_for_timeout(500)
+    assert json.loads(lista())[0][2] > 0, lista()
+    page.get_by_test_id("grow-vessel").click()
+    nomes = [o[1] for o in json.loads(lista())]
+    assert nomes == ["Vaso 1", "Vaso 2"], nomes
+    assert page.get_by_test_id("anatomy-color-1").input_value() != page.get_by_test_id("anatomy-color-2").input_value()
+    # a cor dos objetos nos cortes liga e desliga pela lista de Anatomia
+    marca = page.get_by_test_id("anatomy-color-slices")
+    antes_2d = marca.is_checked()
+    marca.click()
+    assert marca.is_checked() != antes_2d
+    marca.click()
     assert not session.errors, session.errors
 
 
