@@ -1425,7 +1425,21 @@ def test_camadas_e_destaque_segurando_o_cursor(session):
     page.wait_for_timeout(2500)
     page.mouse.up()
     page.wait_for_timeout(500)
-    assert json.loads(lista())[0][2] > 0, lista()
+    cheio = json.loads(lista())[0][2]
+    assert cheio > 0, lista()
+    # recuar o último crescer: metade volta para a base; 100% devolve tudo
+    recuo = page.get_by_test_id("anatomy-grow-back")
+    assert recuo.is_visible()
+    recuo.fill("50")
+    metade = json.loads(lista())[0][2]
+    assert 0.4 * cheio < metade < 0.6 * cheio, (cheio, metade)
+    recuo.fill("100")
+    assert json.loads(lista())[0][2] == cheio
+    # dividir em dois: o cilindro não tem estreitamento, então nada muda e a tela diz por quê
+    page.get_by_test_id("anatomy-split").click()
+    assert "estreitamento" in _sculpt_status(page), _sculpt_status(page)
+    assert [o[1] for o in json.loads(lista())] == ["Vaso 1"]
+    assert json.loads(lista())[0][2] == cheio
     page.get_by_test_id("grow-vessel").click()
     nomes = [o[1] for o in json.loads(lista())]
     assert nomes == ["Vaso 1", "Vaso 2"], nomes

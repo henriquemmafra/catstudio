@@ -101,7 +101,7 @@ function target(): SculptTarget | null {
 }
 
 // lista de Anatomia: dilatar/desgastar o objeto selecionado
-function reshape(how: 'dilatar' | 'desgastar') {
+function reshape(how: 'dilatar' | 'desgastar' | 'dividir') {
   const where = target();
   message.value = where
     ? reshapeObject(where, how)

@@ -19,6 +19,7 @@ import {
 } from '@/src/catstudio/sculpt/state';
 import { volumeMl } from '@/src/catstudio/sculpt/tools';
 import { sliceOverlay } from '@/src/catstudio/sculpt/overlay';
+import { growBack, growBackViews } from '@/src/catstudio/sculpt/growBack';
 import {
   baseImageOf,
   baseVersions,
@@ -37,7 +38,9 @@ const voxelMl = computed(() => {
   const base = imageId.value ? baseImageOf(imageId.value) : null;
   return base && version !== undefined ? volumeMl(base, 1) : 0;
 });
-const emit = defineEmits<{ reshape: [how: 'dilatar' | 'desgastar'] }>();
+const emit = defineEmits<{
+  reshape: [how: 'dilatar' | 'desgastar' | 'dividir'];
+}>();
 
 const view = computed(() =>
   imageId.value ? (highlightViews[imageId.value] ?? null) : null
@@ -50,6 +53,19 @@ const rest = computed({
   get: () => Math.round((view.value?.rest ?? 0.25) * 100),
   set: (value: number) => {
     if (imageId.value) setHighlightLook(imageId.value, { rest: value / 100 });
+  },
+});
+// recuar o último crescer (quando vazou para outra estrutura)
+const lastGrow = computed(() =>
+  imageId.value ? (growBackViews[imageId.value] ?? null) : null
+);
+const kept = computed({
+  get: () =>
+    lastGrow.value?.total
+      ? Math.round((100 * lastGrow.value.kept) / lastGrow.value.total)
+      : 100,
+  set: (value: number) => {
+    if (imageId.value) growBack(imageId.value, value / 100);
   },
 });
 const full = computed(() => objects.value.length >= MAX_OBJECTS);
@@ -204,8 +220,30 @@ function remove(id: number) {
         >
           Desgastar
         </v-btn>
+        <v-btn
+          size="x-small"
+          variant="tonal"
+          :disabled="full"
+          data-testid="anatomy-split"
+          title="Divide o objeto selecionado em dois pelo ponto mais estreito (duas estruturas que cresceram juntas). A parte menor vira um objeto novo"
+          @click="emit('reshape', 'dividir')"
+        >
+          Dividir em dois
+        </v-btn>
         <span class="anatomy-hint">no objeto selecionado</span>
       </div>
+      <label v-if="lastGrow" class="anatomy-label">
+        Recuar o último crescer ({{ lastGrow.name }}): <b>{{ kept }}%</b>
+        <input
+          v-model.number="kept"
+          type="range"
+          min="5"
+          max="100"
+          step="1"
+          data-testid="anatomy-grow-back"
+          title="Vazou para outra estrutura? Puxe para a esquerda: o que cresceu por último volta ao que era"
+        />
+      </label>
       <label class="anatomy-label">
         Transparência da base: <b>{{ 100 - rest }}%</b>
         <input

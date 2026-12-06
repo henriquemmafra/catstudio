@@ -23,6 +23,11 @@ export interface Grower {
   /** onde o crescimento é pintado, e com que valor */
   target: Uint8Array;
   value: number;
+  /**
+   * o que havia em cada voxel antes de ser pintado, na ordem da fila (só ao
+   * pintar objetos): é o que permite recuar o crescer depois
+   */
+  previous?: Uint8Array;
 }
 
 export interface GrowOptions {
@@ -56,6 +61,7 @@ export function startGrow(
     keep: options.keep,
     target: into ?? grid.hidden,
     value: into ? (options.value ?? 1) : Number(!options.keep),
+    previous: into ? new Uint8Array(1 << 16) : undefined,
   };
   paint(grower, 0);
   return grower;
@@ -64,6 +70,15 @@ export function startGrow(
 function paint(grower: Grower, from: number) {
   const { queue } = grower.fill;
   const { target, value } = grower;
+  if (grower.previous) {
+    if (grower.previous.length < queue.length) {
+      const bigger = new Uint8Array(queue.data.length);
+      bigger.set(grower.previous.subarray(0, from));
+      grower.previous = bigger;
+    }
+    for (let n = from; n < queue.length; n++)
+      grower.previous[n] = target[queue.data[n]];
+  }
   for (let n = from; n < queue.length; n++) target[queue.data[n]] = value;
 }
 

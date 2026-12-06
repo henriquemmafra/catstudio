@@ -31,7 +31,13 @@ import {
   setBone,
   setLayers,
   updateHighlight,
+  type AnatomyObject,
+  addObject,
+  removeObject,
+  selectObject,
 } from './state';
+import { splitLabel } from './split';
+import { forgetGrow, rememberGrow } from './growBack';
 import { type Grower, grownVoxels, growLayers, startGrow } from './grow';
 import { BONE_LOW, countBone, detectBone, toggleBone } from './bone';
 import { chestZoneOf } from './chestImage';
@@ -278,9 +284,11 @@ function startHighlightStroke(
   });
   if (!grower) return null;
   updateHighlight(target.imageID);
+  rememberGrow(target.imageID, grower, object);
   return {
     step: () => {
       growLayers(grower, LAYERS_PER_STEP);
+      rememberGrow(target.imageID, grower, object);
       updateHighlight(target.imageID);
       return `${object.name}: crescendo… ${growText(target, grower)}. Solte para parar.`;
     },
@@ -312,14 +320,39 @@ function relabel(
   }
 }
 
-/** Dilatar ou desgastar o objeto selecionado, uma camada de voxel por vez. */
+/** Divide o objeto pelo estreitamento; a parte menor vira um objeto novo. */
+function splitObject(
+  target: SculptTarget,
+  object: AnatomyObject,
+  labels: Uint8Array
+): string {
+  const { id, name } = object;
+  const created = addObject(target.imageID, `${name} (2)`);
+  if (!created) return 'A lista de Anatomia está cheia: apague um objeto.';
+  const result = splitLabel(labels, dimsOf(target.base), {
+    id,
+    newId: created.id,
+  });
+  if (!result) {
+    removeObject(target.imageID, created.id);
+    selectObject(target.imageID, id);
+    return `"${name}" não tem um estreitamento por onde dividir. Use "Desgastar" ou cresça as partes em objetos separados.`;
+  }
+  updateHighlight(target.imageID);
+  const ml = (voxels: number) => formatMl(volumeMl(target.base, voxels));
+  return `"${name}" dividido: ${ml(result.stayed)} ficaram e ${ml(result.moved)} foram para "${created.name}".`;
+}
+
+/** Dilatar, desgastar ou dividir o objeto selecionado. */
 export function reshapeObject(
   target: SculptTarget,
-  how: 'dilatar' | 'desgastar'
+  how: 'dilatar' | 'desgastar' | 'dividir'
 ): string {
   const dims = dimsOf(target.base);
   const object = targetObject(target.imageID);
   const labels = highlightMask(target.imageID, dims);
+  forgetGrow(target.imageID);
+  if (how === 'dividir') return splitObject(target, object, labels);
   const before = maskOfLabel(labels, object.id);
   if (!before.includes(1))
     return `"${object.name}" está vazio: cresça uma estrutura nele antes.`;
